@@ -27,10 +27,12 @@ class MasterHub:
         self.extras = []
         self.faders_done = False
         self.genre = "Rock"
+        self.last_refine = None
         self.broken = set()   # profiles The Master lists but won't take (like the Earshot bug)
         self.stage = "not prescribed"
         self.profiles = []
         self.fine_tuning = []
+        self.refine_changed = [0]   # what each REFINE moves, in turn (the last one repeats)
         # the track plugins on the link: (id, name, track)
         self.tracks = [("vox", "Vocals", "LVox01"), ("syn", "Keys", "21_Synth1"), ("drm", "Drums", "Drums")]
         threading.Thread(target=self.serve, daemon=True).start()
@@ -49,7 +51,7 @@ class MasterHub:
                 yield json.loads(buf[8:8 + size]); buf = buf[8 + size:]
 
     def report(self):
-        return {"system": "Castle Danger Mix System", "stage": self.stage, "next_step": "APPLY", "compared_with": self.genre,
+        return {"system": "Castle Danger Mix System", "refine_changed": self.last_refine, "stage": self.stage, "next_step": "APPLY", "compared_with": self.genre,
                 "my_profiles": self.profiles,
                 "report": {"score": 60, "items": [{"type": "FIX", "title": "DIGITAL CLIPPING"}]},
                 "master_bus_status": [{"plugin": "Glue", "linked": True}],
@@ -80,6 +82,8 @@ class MasterHub:
                 cmd = m["command"]
                 self.commands.append(cmd)
                 self.extras.append({k: v for k, v in m.items() if k not in ("type", "from", "to", "command")})
+                if cmd == "refine":
+                    self.last_refine = self.refine_changed.pop(0) if len(self.refine_changed) > 1 else self.refine_changed[0]
                 if cmd == "faders-done":
                     self.faders_done = True
                 if cmd == "make-profile":
@@ -140,26 +144,29 @@ def test_plan_then_apply(setup):
     job.start("apply", None, None)
     st = wait(job, ("done", "failed"))
     assert st["state"] == "done", st
-    assert hub.commands[-2:] == ["apply", "refine"] and n["i"] == 3
-    assert st["result"]["tone_vs_references_after_db"] and st["result"]["final_bounce"].endswith("bounce3.wav")
+    # REFINE had nothing to move: the bounce it heard is the final mix (no extra export)
+    assert hub.commands[-2:] == ["apply", "refine"] and n["i"] == 2
+    assert st["result"]["tone_vs_references_after_db"] and st["result"]["final_bounce"].endswith("bounce2.wav")
+    assert "start-over" in hub.commands and "faders-done" not in hub.commands   # levels on MIX TRIM: no fader moves
 
 
-def test_balance_faders_move_before_apply(setup):
+def test_refine_loops_while_it_still_moves_something(setup):
     cd, hub, refs, n = setup
-    moved = []
-    job = mixflow.MixJob(cd, lambda moves: moved.append(moves) or {"moved": [m["track"] for m in moves],
-                                                                  "faders": [{"channel": "Drums", "from_db": -10.0, "to_db": -13.0, "tracks": ["Drums"]}],
-                                                                  "skipped": []})
+    hub.refine_changed = [3, 0]   # the first REFINE moves 3 settings, the second nothing
+    job = mixflow.MixJob(cd)
     job.start("plan", str(refs), None)
-    st = wait(job)
-    assert st["result"]["balance_faders"] == [{"track": "Drums", "role": "Drums", "fader_change_db": -3.0}]
+    wait(job)
     job.start("apply", None, None)
     st = wait(job, ("done", "failed"))
     assert st["state"] == "done", st
-    assert moved and moved[0][0]["track"] == "Drums"
-    i = hub.commands.index("faders-done")
-    assert hub.commands[i + 1] == "apply" and hub.extras[i].get("tracks") == ["Drums"]   # levels first, then the plugins
-    assert any("fader Drums" in line for line in st["progress"])
+    assert hub.commands[-3:] == ["apply", "refine", "refine"] and n["i"] == 3   # listen, hear APPLY, hear REFINE (= final)
+    hub.refine_changed = [2]      # never settles: two REFINEs, then one final export
+    hub.commands.clear(); n["i"] = 0
+    job.start("plan", str(refs), None)
+    wait(job)
+    job.start("apply", None, None)
+    st = wait(job, ("done", "failed"))
+    assert hub.commands[-3:] == ["apply", "refine", "refine"] and n["i"] == 4
 
 
 def test_profiles_from_subfolders(setup):
@@ -266,6 +273,7 @@ def test_polish_keeps_your_moves_and_runs_the_pass(setup, monkeypatch, tmp_path)
     assert st["state"] == "done", st
     i = hub.commands.index("polish")
     assert hub.commands[i:] == ["polish", "refine"]
+    assert n["i"] == 1   # no bounce before POLISH; REFINE had nothing left to move, so its bounce is the final mix
     assert {(l["kind"], l["track"], l["param"]) for l in hub.extras[i]["locks"]} == locks
     assert st["result"]["your_moves"]["settings"][0]["param"] == "saturation"
 

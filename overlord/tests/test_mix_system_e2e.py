@@ -120,36 +120,40 @@ def test_the_whole_mix_system(system):
     assert tp["Lead Vox"]["plugin"] == "Vocals" and tp["Lead Vox"]["heard_seconds"] > 20, tp
     assert -60 < tp["Lead Vox"]["input_level_db"] < -10, tp
 
-    # 3) GAIN STAGE through Overlord's own planner, set on the real Vocals INPUT
-    plan = gainstage.plan(gainstage.servants_from_link(cd))
-    move = next(m for m in plan["moves"] if m["track"] == "Lead Vox")
-    res = cd.set_params(move["id"], {"input": move["input_db"]}, note="GAIN STAGE by Overlord")
-    assert "input" in res["changed"] and abs(res["now"]["input"] - move["input_db"]) < 0.1, res
-    cd.play(30.0)   # it hears the staged track
-
-    # 4) PRESCRIBE and APPLY: Mix Bus plans the Vocals track and sets it
-    res = cd.master_command("prescribe", timeout=120)
-    assert res["ok"], res
+    # 3) PRESCRIBE with 'next': the plan stages the vocal's INPUT itself and puts the level on MIX TRIM
+    res = cd.master_command("next", timeout=120)
+    assert res["ok"] and res["report"]["stage"] == "prescribed", res
     p = res["report"]["prescription"]
     vplan = next(t for t in p["tracks"] if t["track"] == "Lead Vox")
     assert vplan["plugin"] == "Vocals" and vplan["settings"], vplan
-    res = cd.master_command("apply", timeout=120)
-    assert res["ok"], res
+    assert "input" in vplan["settings"] and any(w.startswith("GAIN STAGE") for w in vplan["why"]), vplan
+    assert not p.get("balance_faders"), p.get("balance_faders")   # no fader moves: levels on MIX TRIM
+    staged = vplan["settings"]["input"]
+    want = gainstage.plan(gainstage.servants_from_link(cd))     # Overlord's own rules agree with Mix Bus's
+    ov = next((m for m in want["moves"] if m["track"] == "Lead Vox"), None)
+    assert ov is not None and abs(ov["input_db"] - staged) < 0.6, (ov, staged)
+
+    # 4) APPLY ('next' again): Vocals takes the whole plan, INPUT and MIX TRIM included
+    res = cd.master_command("next", timeout=120)
+    assert res["ok"] and res["report"]["stage"] == "applied", res
     def vocals_set():
         cd.refresh(0.3)
         now = cd.find("Lead Vox").params
         return all(abs(now.get(k, 1e9) - v) < 0.15 for k, v in vplan["settings"].items() if k in ("trim", "t1g", "t2g", "t3g", "toneOn", "input"))
     assert _wait(vocals_set, 10), (vplan["settings"], cd.find("Lead Vox").params)
     rep = cd.master_report()
-    assert rep["stage"] == "applied"
     assert any(e["plugin"] == "Vocals" and e["confirmed"] for e in rep["what_i_changed"]), rep["what_i_changed"]
     assert rep["fine_tuning"] == [], rep["fine_tuning"]   # nothing moved by ear yet
+    assert set(rep["built_in"]) == {"dynamic", "clipper", "glue"}, rep["built_in"].keys()
+    assert rep["next_step"] == "REFINE"
 
     # 5) Mix Bus's built-in GLUE, set by Overlord directly
     res = cd.master_command("set-stage", stage="glue", params={"saturation": 35.0}, timeout=10)
     assert res["ok"] and abs(res["report"]["built_in"]["glue"]["saturation"] - 35.0) < 0.2, res
     res = cd.master_command("set-stage", stage="glue", params={"sparkle": 1.0}, timeout=10)
     assert not res["ok"] and "saturation" in res["error"]   # says which controls there are
+    res = cd.master_command("set-stage", stage="dynamic", params={"b3on": 1.0, "b3g": -1.5}, timeout=10)
+    assert res["ok"] and abs(res["report"]["built_in"]["dynamic"]["b3g"] + 1.5) < 0.05, res
 
     # 6) fine-tuning by ear on Vocals: Mix Bus spots it; its own Glue move by Overlord isn't the user's
     cd.set_params("Lead Vox", {"air": 2.5})
@@ -157,6 +161,7 @@ def test_the_whole_mix_system(system):
         ft = cd.master_report().get("fine_tuning") or []
         return [f for f in ft if f["plugin"] == "Vocals" and f["control"] == "air"]
     assert _wait(spotted, 8), cd.master_report().get("fine_tuning")
+    assert cd.master_report()["next_step"] == "POLISH"   # the main button offers it
     assert not any(f["plugin"] == "Glue" for f in cd.master_report()["fine_tuning"])
 
     # 7) POLISH: Overlord adds the lock for a fader move (the track's MIX TRIM); Mix Bus keeps both
@@ -168,8 +173,8 @@ def test_the_whole_mix_system(system):
     assert abs(cd.find("Lead Vox").params.get("air", 0) - 2.5) < 0.05   # your move stays
     assert cd.master_report()["fine_tuning"] == []   # kept now: nothing left to polish
 
-    # 8) REFINE after a play-through
+    # 8) REFINE after a play-through, and it says how much it moved (Overlord's REFINE loop stops at 0)
     cd.play(25.0)
-    res = cd.master_command("refine", timeout=120)
-    assert res["ok"], res
+    res = cd.master_command("next", timeout=120)
+    assert res["ok"] and isinstance(res["report"].get("refine_changed"), int), res
     assert abs(cd.find("Lead Vox").params.get("air", 0) - 2.5) < 0.05   # REFINE never undoes POLISH

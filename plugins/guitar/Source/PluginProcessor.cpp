@@ -34,6 +34,8 @@ APVTS::ParameterLayout KrakenProcessor::createLayout()
     auto sw = [&] (const char* id, const char* name, bool def) { ps.push_back (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, def)); };
 
     add ("inputDb", "Input", -24, 24, 0, 0, "dB");
+    sw ("gateOn", "Gate On", false);       add ("gateThr", "Gate Threshold", -80, 0, -60, 0, "dB");
+    add ("gateRange", "Gate Range", 0, 40, 20, 0, "cut");
     sw ("lowCutOn", "Low Cut On", true);   add ("lowCut", "Low Cut", 20, 300, 80, 80, "Hz");
     sw ("highCutOn", "High Cut On", true); add ("highCut", "High Cut", 3000, 20000, 12000, 9000, "Hz");
     sw ("tameOn", "Resonance On", true);   add ("tameDepth", "Resonance Depth", 0, 1, 0.5f, 0, "%");
@@ -96,6 +98,7 @@ void KrakenProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (readParams());
     mix->prepare (sampleRate);
+    gate.prepare (sampleRate);
     setLatencySamples (engine.latency());
 }
 
@@ -126,6 +129,7 @@ void KrakenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     engine.setParams (readParams());
     float* chans[2] = { buffer.getWritePointer (0), buffer.getWritePointer (numCh > 1 ? 1 : 0) };
     mix->measureIn (chans[0], numCh > 1 ? chans[1] : nullptr, n);   // the raw recording, before INPUT
+    gate.process (chans, numCh, n, p ("gateOn")->load() > 0.5f, p ("gateThr")->load(), p ("gateRange")->load(), p ("inputDb")->load());
     engine.process (chans, numCh, n);
     mix->fitAndMeasureOut (chans, numCh, n);                         // MIX FIT, then what goes to the mix
 }

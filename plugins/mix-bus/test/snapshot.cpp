@@ -1411,9 +1411,8 @@ int main (int argc, char** argv)
             std::printf ("       (drum mix: The Freak %s)\n", hasFreak ? fb.joinIntoString (", ").toRawUTF8() : "not needed");
         }
         {
-            bool voxAdd = false, generic = false;
-            for (auto& ad : cp.adds) if (ad.kind == "buzzkill") { if (ad.track == "Lead Vox" && ad.why.contains ("60 Hz hum")) voxAdd = true; if (ad.track.isEmpty()) generic = true; }
-            check (voxAdd && ! generic, "the Servants say where the hum is: Dead Air asked for on Lead Vox only, not on every guitar and bass track");
+            juce::StringArray asked; for (auto& ad : cp.adds) if (ad.kind != "servant") asked.add (ad.kind + " on " + ad.track);
+            check (asked.isEmpty(), "the Mix System never asks for another plugin (" + asked.joinIntoString (", ") + ")");
         }
         check (cp.step ("dominatrix")->params.at ("outputDb") > 3.0f && cp.step ("dominatrix")->params.at ("ceiling") == 0.0f, "Glue: OUTPUT drives into the -1 dB ceiling");
         check (cp.step ("chopshop")->params.at ("ceilingDb") < cp.before.samplePeak - 1.0f && cp.step ("chopshop")->params.at ("shape") == 1.0f, "Clipper: soft ceiling under the loudest peaks");
@@ -1447,7 +1446,6 @@ int main (int argc, char** argv)
         pinger.f = [&]
         {
             if (! watcherEnv.isObject()) return;
-            if (hasFreak) sendStatus (frk, envWith (watcherEnv, "zig", "same"));   // The Freak's output = Mix Bus's input (its clipper and glue are inside)
         };
         pinger.startTimer (250);
         p.setNonRealtime (false);
@@ -1514,8 +1512,12 @@ int main (int argc, char** argv)
         check (domS.sets() == 1 && std::abs (domS.get ("outputDb") - cp.step ("dominatrix")->params.at ("outputDb")) < 0.01 && chopS.sets() == 1
                && std::abs (chopS.get ("ceilingDb") - cp.step ("chopshop")->params.at ("ceilingDb")) < 0.01, "the Glue and Clipper stages received their settings");
         if (hasFreak)
-            check (frk.sets == 1 && std::abs (frk.params["b1d"] - cp.step ("freak")->params.at ("b1d")) < 0.01 && frk.params.count ("b6on") && freakNotes == 1 && freakNote0.isNotEmpty(),
-                   "The Freak received its bands and the reason for each (" + freakNote0 + ")");
+        {
+            auto* rp = p.apvts.getParameter ("frk_b1d");
+            const double b1d = rp != nullptr ? rp->convertFrom0to1 (rp->getValue()) : 99.0;
+            check (std::abs (b1d - cp.step ("freak")->params.at ("b1d")) < 0.05 && p.internalSets (MasterProcessor::kFrkId) >= 1,
+                   juce::String::formatted ("the built-in DYNAMIC EQ took its bands (band 1 depth %.1f dB)", b1d));
+        }
         bool confirmed = true; int n = 0;
         int servantEntries = 0, helperEntries = 0, vocalsEntries = 0;
         for (auto& e : p.getLog())

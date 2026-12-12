@@ -7,6 +7,7 @@
 #include "CDLink.h"
 #include "ChopEngine.h"
 #include "DomEngine.h"
+#include "FreakEngine.h"
 #include "StageBypass.h"
 #include "SongProfiles.h"
 
@@ -80,9 +81,27 @@ public:
     // ---- MIX BUS: the clipper (Clipper) and glue (Glue) are stages inside this plugin.
     //      The planning code still sees them as the two master-bus plugins ("internal peers"),
     //      so everything it does for them (APPLY, REFINE, START OVER, POLISH) sets these stages.
+    static constexpr const char* kFrkId = "mixbus-frk";
     static constexpr const char* kCutId = "mixbus-cut";
     static constexpr const char* kDomId = "mixbus-dom";
-    static bool isInternal (const juce::String& id) { return id == kCutId || id == kDomId; }
+    static bool isInternal (const juce::String& id) { return id == kFrkId || id == kCutId || id == kDomId; }
+    // Mix Bus's own stages, in the order the audio goes through them: DYNAMIC EQ > CLIPPER > GLUE
+    struct InternalStage { const char* id; const char* kind; const char* name; const char* prefix; const char* stage; };
+    static const std::vector<InternalStage>& internalStages()
+    {
+        static const std::vector<InternalStage> s { { kFrkId, "freak", "Dynamic EQ", "frk_", "dynamic" },
+                                                    { kCutId, "chopshop", "Clipper", "cut_", "clipper" },
+                                                    { kDomId, "dominatrix", "Glue", "dom_", "glue" } };
+        return s;
+    }
+    static const InternalStage* internalStage (const juce::String& idOrStage)
+    {
+        const auto t = idOrStage.toLowerCase();
+        for (auto& st : internalStages())
+            if (t == st.id || t == st.stage || t == st.kind || t == juce::String (st.name).toLowerCase()) return &st;
+        if (t == "dynamic eq" || t == "dynamiceq" || t == "freak") return &internalStages()[0];
+        return nullptr;
+    }
     chop::Params cutParams() const;
     dom::Params domParams() const;
     void refreshInternalPeers();                       // message thread: their settings, as peers
@@ -143,6 +162,8 @@ public:
     // a track plugin's name: a Mix System track plugin says what it is ("Vocals", "Guitar"); others by kind
     juce::String peerPluginName (const juce::String& id, const juce::String& kind) const;
     juce::String peerPluginNameForKind (const juce::String& kind) const;
+    void foldAddsIntoTrackPlugins();
+    int lastRefineChanges = -1;   // settings the last REFINE moved
     static bool isTrackKind (const juce::String& k) { return k == "servant" || k == "buzzkill" || k == "flatliner" || k == "lowblow" || k == "afterlife"; }
     // a plugin sitting on a track: the track-only kinds, plus a Cutthroat or Dominatrix whose DAW track
     // name matches a Servant's track (on a drum track / the bass), as opposed to the master bus
@@ -258,8 +279,17 @@ private:
     mst::FixChain chain;
     chop::Engine cutEngine;      // stage 1: the clipper
     dom::Engine domEngine;
+    freak::Engine frkEngine;
+    StageBypass frkBypass;
+    freak::Params frkParams() const;
     StageBypass cutBypass, domBypass;
     static bool neutral (const chop::Params& p) { return p.mix < 0.0005f && std::abs (p.outputDb) < 0.005f; }
+    static bool neutral (const freak::Params& p)
+    {
+        if (std::abs (p.outputDb) > 0.005f) return false;
+        for (auto& b : p.bands) if (b.on && (std::abs (b.gainDb) > 0.005f || (p.amount > 0.0005f && std::abs (b.depthDb) > 0.005f))) return false;
+        return true;
+    }
     static bool neutral (const dom::Params& p)
     {
         return p.discipline < 0.0005f && p.saturation < 0.0005f && p.analog < 0.0005f && std::abs (p.outputDb) < 0.005f

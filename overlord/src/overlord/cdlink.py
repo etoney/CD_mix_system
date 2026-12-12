@@ -258,7 +258,7 @@ class CDLink:
 
     # ------------------------------------------------------------- Mix Bus
     MASTER_COMMANDS = ("prescribe", "update", "apply", "refine", "measure-again", "start-over", "genre", "output", "listen",
-                       "make-profile", "faders-done", "polish", "set-stage")
+                       "make-profile", "faders-done", "polish", "set-stage", "next")
 
     def _master(self) -> Peer:
         masters = [p for p in self.plugins() if p.kind == "master"]

@@ -191,6 +191,26 @@ struct TracksResult
     juce::String note;
 };
 
+// GAIN STAGE: the INPUT gain that brings a track's raw recording to an even level before its plugins
+// (sustained parts by their average, drums by their hits; never a peak above -3 dBFS). The same rules as
+// Overlord's gain_stage. Returns false (no move) when it hasn't heard enough or is already there.
+struct StageMove { float inputDb = 0; juce::String why; };
+inline bool stageInput (double levelDb, double hitDb, double peakDb, double seconds, const juce::String& role, double currentDb, StageMove& out,
+                        double targetDb = -18.0, double drumHitsDb = -10.0)
+{
+    if (seconds < 5.0 || levelDb < -100.0) return false;
+    const auto r = role.toLowerCase();
+    const bool drums = r == "kick" || r == "snare" || r == "drums";
+    double want = drums ? drumHitsDb - hitDb : targetDb - levelDb;
+    juce::String why = drums ? "hits at " + juce::String (hitDb, 1) + " dBFS, staged to " + juce::String (drumHitsDb, 0)
+                             : "plays at " + juce::String (levelDb, 1) + " dBFS average, staged to " + juce::String (targetDb, 0);
+    if (peakDb + want > -3.0) { want = -3.0 - peakDb; why << "; held back so its loudest peak stays at -3 dBFS"; }
+    const double v = std::round (juce::jlimit (-24.0, 24.0, want) / 0.5) * 0.5;
+    if (std::abs (v - currentDb) < 0.5) return false;
+    out.inputDb = (float) v; out.why = why;
+    return true;
+}
+
 inline TracksResult planTracks (const Features& mix, const GenreProfile& g, std::vector<TrackInfo> tracks, const std::vector<float>& mixSeries,
                                 const std::set<juce::String>& riddenByFlatliner = {}, const std::vector<KeyedFreak>& freaks = {},
                                 bool balance = true, bool levelsOnFaders = false)

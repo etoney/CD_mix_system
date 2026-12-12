@@ -30,14 +30,15 @@ bounces the song, measures audio, and talks to the Mix System plugins over
 Castle Danger Link. You cannot hear the audio: judge it with the analysis tools
 and the user's ears.
 
-The Mix System: Mix Bus last on the master bus (the brain, with its CLIPPER and
-GLUE built in), and on every track its track plugin: Vocals, Guitar, Drums,
+The Mix System: Mix Bus last on the master bus (the brain, with its DYNAMIC EQ,
+CLIPPER and GLUE built in), and on every track its track plugin: Vocals, Guitar, Drums,
 Bass or Keys (each reads its ROLE from the track name). Mix Bus plans every
 track's MIX FIT (tone), MIX TRIM (level), INPUT (gain staging) and dynamics.
 
-Hands-off: (gain_stage_listen -> gain_stage apply, with the user's OK) ->
-mix_it (plan) -> show the user the plan -> with their OK mix_it (apply) ->
-report before/after. Poll mix_status meanwhile. References live in
+Hands-off: mix_it (plan: one listening bounce, then the plan) -> show the
+user the plan -> with their OK mix_it (apply: one APPLY sets gain staging,
+levels on MIX TRIM, tone and dynamics; then export + REFINE until nothing is
+left to move) -> report before/after. The faders stay the user's. Poll mix_status meanwhile. References live in
 ~/Music/Overlord/References (one subfolder per profile) or a folder the user names.
 
 Fine-tuning: after the mix, polish_start -> the user (or you, with set_fader,
@@ -45,8 +46,8 @@ set_pan, set_plugin) fine-tunes by ear -> polish_changes -> polish. Mix Bus
 keeps every move and plans the rest of the mix around them. There is no
 "hands off" switch: POLISH is how the user keeps their own settings.
 
-Step by step: mix_bus_report and mix_bus_step (prescribe, apply, refine, update,
-polish...) do exactly what Mix Bus's buttons do. linked_plugins lists the
+Step by step: mix_bus_report, and mix_bus_step 'next' (or prescribe, apply,
+refine, update, polish) does exactly what Mix Bus's main button does. linked_plugins lists the
 track plugins and Mix Bus's built-in stages; set_plugin sets a track plugin
 (by track name) or Mix Bus's 'clipper' / 'glue'.
 
@@ -354,12 +355,12 @@ def build_server():
         return cd.set_params(target, params, note=note or "Set by Overlord")
 
     @app.tool(description=(
-        "GAIN STAGE: every track reaches its plugins at an even level, using its track plugin's INPUT gain "
+        "GAIN STAGE on its own (Mix Bus already stages every track's INPUT as part of each plan and APPLY, so mix_it "
+        "doesn't need this): every track reaches its plugins at an even level, using its track plugin's INPUT gain "
         "(plain gain, no change to the sound). Each track plugin measures its raw recording before INPUT; sustained parts are "
         "staged to target_db average (default -18 dBFS), drums (role Kick/Snare/Drums) by their hits to drum_hits_db "
         "(default -10 dBFS peak), and no track's loudest peak goes above -3 dBFS. The track plugins must have heard the song "
-        "(gain_stage_listen plays it for them; or play it through). Do it BEFORE the mix (before PRESCRIBE / mix_it): afterwards it changes the "
-        "balance. The track plugin should be in each track's first insert slot. apply=false shows the plan; apply=true sets "
+        "(play it through or bounce it). Afterwards it changes the balance. The track plugin should be in each track's first insert slot. apply=false shows the plan; apply=true sets "
         "INPUT on every track plugin in it. Show the plan and get the user's OK before apply=true."))
     @_blocking
     def gain_stage(apply: bool = False, target_db: float = gainstage.TARGET_DB,
@@ -387,15 +388,6 @@ def build_server():
         return result
 
     @app.tool(description=(
-        "GAIN STAGE, listening step (runs in the background; poll mix_status): plays the song once from the top in Studio "
-        "Pro (no export, so no clip warning) while every track plugin measures its raw recording, stops, and returns the "
-        "gain_stage plan. Changes nothing: show the plan, then gain_stage(apply=true) with the user's OK. Use it before "
-        "the first export of a song."))
-    @_blocking
-    def gain_stage_listen() -> dict:
-        return _job().start("gain-stage", None, None)
-
-    @app.tool(description=(
         "Mix Bus's report: stage and next step (PLAY YOUR SONG / PRESCRIBE / APPLY / REFINE / UPDATE / POLISH), the "
         "genre or profile it compares with, score and FIX/CHECK/GOOD items, measurements, the prescription (the master "
         "bus chain, every track plan with reasons, the fader BALANCE), built_in (its CLIPPER and GLUE settings), "
@@ -416,7 +408,8 @@ def build_server():
         return rep
 
     @app.tool(description=(
-        "Run one of Mix Bus's steps exactly like its buttons: prescribe (needs 20+ s of the song played with the track "
+        "Run one of Mix Bus's steps exactly like its buttons. next: whatever comes next (the step its main button "
+        "shows: PRESCRIBE, UPDATE, APPLY, REFINE or POLISH). Or by name: prescribe (needs 20+ s of the song played with the track "
         "plugins listening), apply (sends the prescription to every plugin), refine (after a play-through), update "
         "(plugins added or removed since the prescription), polish (keeps every control the user moved by ear and plans "
         "the rest around them; after a play-through), measure-again, start-over (every Mix System plugin back to neutral!), "
@@ -424,7 +417,7 @@ def build_server():
         "update, polish and start-over change the user's plugins: get the user's OK first, then report what changed and "
         "why from the result."))
     @_blocking
-    def mix_bus_step(command: Literal["prescribe", "update", "apply", "refine", "polish", "measure-again", "start-over", "genre", "output", "listen"],
+    def mix_bus_step(command: Literal["next", "prescribe", "update", "apply", "refine", "polish", "measure-again", "start-over", "genre", "output", "listen"],
                      value: str = "") -> dict:
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
@@ -446,9 +439,10 @@ def build_server():
         "changing nothing, if Mix Bus doesn't take that profile. Songs loose in References (no subfolders) "
         "make 'Overlord References'. Then it runs START OVER (every Mix System plugin to pass-through), "
         "exports once so Mix Bus and the track plugins hear the song, PRESCRIBEs, and compares the bounce to the "
-        "references. Then it waits: show the user the plan (balance_faders first: the level moves). step 'apply' (only "
-        "with the user's OK): the BALANCE moves on the track faders, then APPLY, export, "
-        "REFINE, final export, and before/after against the references. Calling mix_it is the user's go-ahead for "
+        "references. Then it waits: show the user the plan. step 'apply' (only with the user's OK): one APPLY sets "
+        "every track's gain staging (INPUT), level (MIX TRIM), tone and dynamics and the master bus (the faders stay "
+        "the user's), then exports and REFINEs until nothing's left to move (at most twice; the last export is the "
+        "final mix), and compares before/after with the references. Calling mix_it is the user's go-ahead for "
         "START OVER: confirm with them first that they want the Mix System to remix this song."))
     @_blocking
     def mix_it(step: Literal["plan", "apply"] = "plan", references_folder: str | None = None,
@@ -460,9 +454,6 @@ def build_server():
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
         if mix_job is None:
-            def balance(moves):
-                _, mx = _need_surface()
-                return mx.apply_balance(moves)
             def snapshot():
                 _, mx = _need_surface()
                 return mx.snapshot()
@@ -486,7 +477,7 @@ def build_server():
                 def set_master_db(self, db):
                     _, mx = _need_surface()
                     mx.set_fader_db(MASTER, db)
-            mix_job = mixflow.MixJob(cd, balance, snapshot, _Transport())
+            mix_job = mixflow.MixJob(cd, None, snapshot, _Transport())   # levels go on MIX TRIM: no fader moves
         return mix_job
 
     @app.tool(description=(

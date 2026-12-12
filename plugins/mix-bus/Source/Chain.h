@@ -185,6 +185,7 @@ inline juce::String trackPlugName (const juce::String& kind)
 {
     if (kind == "chopshop") return "Cutthroat";
     if (kind == "dominatrix") return "Dominatrix";
+    if (kind == "freak") return "The Freak";
     return plugDisplayName (kind);
 }
 
@@ -203,7 +204,7 @@ inline juce::String systemPluginForTrack (const juce::String& trackName)
 
 inline juce::String plugDisplayName (const juce::String& kind)
 {
-    if (kind == "freak") return "The Freak";
+    if (kind == "freak") return "Dynamic EQ";       // Mix Bus's own stages on the master bus
     if (kind == "chopshop") return "Clipper";      // Mix Bus's own stages on the master bus
     if (kind == "dominatrix") return "Glue";
     if (kind == "servant") return "Track plugin";      // Vocals, Guitar, Bass, Drums or Keys (by name once linked)

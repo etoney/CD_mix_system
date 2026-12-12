@@ -280,6 +280,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout MasterProcessor::createLayou
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "headroom", 1 }, "Output Target",
                                                         StringArray { "-6 dB (headroom for mastering)", "-1 dB (finished master)" }, 0));
 
+    // ---- stage 0: DYNAMIC EQ (The Freak's engine, no sidechain on the master bus). Starts as pass-through.
+    {
+        struct Def { int type; float f, q; };
+        const Def defs[freak::kBands] { { freak::lowShelf, 100.0f, 0.71f }, { freak::bell, 250.0f, 1.0f }, { freak::bell, 600.0f, 1.0f },
+                                        { freak::bell, 2000.0f, 1.0f }, { freak::bell, 4500.0f, 1.0f }, { freak::highShelf, 9000.0f, 0.71f } };
+        NormalisableRange<float> fr (20.0f, 20000.0f, 0.1f); fr.setSkewForCentre (1000.0f);
+        NormalisableRange<float> qr (0.3f, 8.0f, 0.01f); qr.setSkewForCentre (1.2f);
+        for (int b = 0; b < freak::kBands; ++b)
+        {
+            const String id = "frk_b" + String (b + 1), n = "Dynamic EQ " + String (b + 1) + " ";
+            p.push_back (std::make_unique<AudioParameterBool> (ParameterID { id + "on", 1 }, n + "On", false));
+            p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id + "type", 1 }, n + "Type", StringArray { "Bell", "Low Shelf", "High Shelf" }, defs[b].type));
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "f", 1 }, n + "Freq", fr, defs[b].f));
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "q", 1 }, n + "Q", qr, defs[b].q));
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "g", 1 }, n + "Gain", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f, dbAttr));
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "d", 1 }, n + "Depth", NormalisableRange<float> (-18.0f, 12.0f, 0.1f), -6.0f, dbAttr));
+            p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id + "t", 1 }, n + "Threshold", NormalisableRange<float> (0.0f, 18.0f, 0.1f), 4.0f, dbAttr));
+        }
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "frk_amount", 1 }, "Dynamic EQ Amount", NormalisableRange<float> (0.0f, 200.0f, 0.1f), 0.0f, pctAttr));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "frk_speed", 1 }, "Dynamic EQ Speed", NormalisableRange<float> (0.0f, 100.0f, 0.1f), 50.0f, pctAttr));
+        p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "frk_output", 1 }, "Dynamic EQ Output", NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f, dbAttr));
+    }
+
     // ---- stage 1: CLIPPER (Cutthroat). Starts as pass-through (MIX 0 %).
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "cut_mode", 1 }, "Clipper Mode", StringArray { "Master", "Aggressive" }, 0));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "cut_shape", 1 }, "Clipper Shape", StringArray { "Hard", "Soft" }, 0));
@@ -303,6 +326,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout MasterProcessor::createLayou
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "dom_quality", 1 }, "Glue Quality", StringArray { "2x", "4x", "8x" }, 1));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "dom_match", 1 }, "Glue Match (Level-Matched Listening)", false));
     return { p.begin(), p.end() };
+}
+
+freak::Params MasterProcessor::frkParams() const
+{
+    auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue ("frk_" + id)->load(); };
+    freak::Params p;
+    for (int b = 0; b < freak::kBands; ++b)
+    {
+        const juce::String id = "b" + juce::String (b + 1);
+        auto& bp = p.bands[(size_t) b];
+        bp.on = v (id + "on") > 0.5f; bp.type = (int) v (id + "type"); bp.freq = v (id + "f"); bp.q = v (id + "q");
+        bp.gainDb = v (id + "g"); bp.depthDb = v (id + "d"); bp.thrDb = v (id + "t"); bp.key = false;
+    }
+    p.amount = v ("amount") * 0.01f; p.speed = v ("speed") * 0.01f; p.outputDb = v ("output"); p.listen = 0;
+    return p;
 }
 
 chop::Params MasterProcessor::cutParams() const
@@ -332,11 +370,11 @@ dom::Params MasterProcessor::domParams() const
 void MasterProcessor::refreshInternalPeers()
 {
     for (auto& e : chainLog)
-        if ((e.plugin == "Clipper" || e.plugin == "Glue") && (e.peerId.isEmpty() || isInternal (e.peerId))) e.confirmed = true;
+        if ((e.plugin == "Clipper" || e.plugin == "Glue" || e.plugin == "Dynamic EQ") && (e.peerId.isEmpty() || isInternal (e.peerId))) e.confirmed = true;
     const auto now = juce::Time::getMillisecondCounter();
-    for (auto [id, kind, name, prefix] : { std::tuple<const char*, const char*, const char*, const char*> { kCutId, "chopshop", "Clipper", "cut_" },
-                                           { kDomId, "dominatrix", "Glue", "dom_" } })
+    for (auto& stg : internalStages())
     {
+        const char* id = stg.id; const char* kind = stg.kind; const char* name = stg.name; const char* prefix = stg.prefix;
         auto& p = peers[id];
         const bool isNew = p.id.isEmpty();
         p.id = id; p.kind = kind; p.name = name; p.version = JucePlugin_VersionString;
@@ -357,7 +395,9 @@ void MasterProcessor::refreshInternalPeers()
 
 void MasterProcessor::setInternal (const juce::String& id, const std::map<juce::String, float>& params)
 {
-    const juce::String prefix = id == kCutId ? "cut_" : "dom_";
+    const auto* stg = internalStage (id);
+    if (stg == nullptr) return;
+    const juce::String prefix = stg->prefix;
     for (auto& [k, v] : params)
         if (auto* rp = apvts.getParameter (prefix + k))
         {
@@ -368,7 +408,7 @@ void MasterProcessor::setInternal (const juce::String& id, const std::map<juce::
     ++internalSetCount[id];
     refreshInternalPeers();
     if (auto* o = peers[id].params.getDynamicObject()) confirmedSettings[id] = juce::var (o->clone().release());
-    const auto display = id == kCutId ? juce::String ("Clipper") : juce::String ("Glue");
+    const juce::String display = stg->name;
     for (auto& e : chainLog)   // set inside this plugin: confirmed straight away
         if (e.peerId == id || (e.peerId.isEmpty() && e.plugin == display)) e.confirmed = true;
     ++linkVersion;
@@ -394,6 +434,9 @@ void MasterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     domEngine.setParams (domParams());
     cutBypass.prepare (maxBlock);
     domBypass.prepare (maxBlock);
+    frkEngine.prepare (sampleRate, maxBlock);
+    frkEngine.setParams (frkParams());
+    frkBypass.prepare (maxBlock);
     monoR.assign ((size_t) maxBlock * 4, 0.0f);
     busLatency = cutEngine.latencyFor (cutParams().oversample) + domEngine.latencyFor (domParams().quality) + chain.latency();
     setLatencySamples (busLatency);
@@ -413,6 +456,11 @@ void MasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     {
         const int nch = juce::jmin (2, buffer.getNumChannels());
         auto* const* w = buffer.getArrayOfWritePointers();
+        const auto fp = frkParams();
+        frkEngine.setParams (fp);
+        frkBypass.capture (w, nch, n);
+        frkEngine.process (w, nch, n);
+        frkBypass.apply (w, nch, n, 0, neutral (fp));
         const auto cp = cutParams();
         cutEngine.setParams (cp);
         cutBypass.capture (w, nch, n);
@@ -725,8 +773,7 @@ std::vector<juce::String> MasterProcessor::detectChain() const
         curKey = "in";
     }
     // the stages inside Mix Bus come after anything the DAW has before it on the master bus
-    order.push_back (kCutId);
-    order.push_back (kDomId);
+    for (auto& stg : internalStages()) order.push_back (stg.id);
     return order;
 }
 
@@ -761,6 +808,7 @@ juce::String MasterProcessor::resolvePeer (const juce::String& kind) const
     // the master-bus clipper and glue are Mix Bus's own stages, even if another Cutthroat / Dominatrix is on the bus
     if (kind == "chopshop") return kCutId;
     if (kind == "dominatrix") return kDomId;
+    if (kind == "freak") return kFrkId;
     const auto order = detectChain();
     for (auto& id : order) if (peers.at (id).kind == kind) return id;
     juce::String only; int count = 0;
@@ -899,12 +947,13 @@ juce::String MasterProcessor::peerPluginNameForKind (const juce::String& kind) c
 
 bool MasterProcessor::setStage (const juce::String& stage, const juce::var& params, juce::String& error)
 {
-    const auto st = stage.toLowerCase();
-    const juce::String id = st == "clipper" ? kCutId : st == "glue" ? kDomId : juce::String();
-    if (id.isEmpty()) { error = "No stage called '" + stage + "': Mix Bus has CLIPPER and GLUE."; return false; }
+    const auto* stg = internalStage (stage);
+    if (stg == nullptr) { error = "No stage called '" + stage + "': Mix Bus has DYNAMIC (EQ), CLIPPER and GLUE."; return false; }
+    const juce::String id = stg->id;
+    const auto st = juce::String (stg->stage);
     auto* o = params.getDynamicObject();
     if (o == nullptr || o->getProperties().isEmpty()) { error = "No controls given for the " + st.toUpperCase() + "."; return false; }
-    const juce::String prefix = id == kCutId ? "cut_" : "dom_";
+    const juce::String prefix = stg->prefix;
     std::map<juce::String, float> set;
     juce::StringArray unknown;
     for (auto& pr : o->getProperties())
@@ -925,7 +974,7 @@ bool MasterProcessor::setStage (const juce::String& stage, const juce::var& para
     setInternal (id, set);
     juce::StringArray what;
     for (auto& [k, v] : set) what.add (k.toUpperCase() + " " + juce::String (v, 1));
-    chainLog.push_back ({ mst::plugDisplayName (id == kCutId ? "chopshop" : "dominatrix"), "Overlord: " + what.joinIntoString (", "),
+    chainLog.push_back ({ juce::String (stg->name), "Overlord: " + what.joinIntoString (", "),
                           "Set directly by Overlord.", true, id });
     ++linkVersion;
     return true;
@@ -1111,7 +1160,9 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
     {
         // with Overlord connected the BALANCE moves go on the faders (visible in the mixer); else on TRIM.
         // After Overlord has moved them (UPDATE), the faders already hold the balance: no second move.
-        const bool onFaders = overlordHere() || ! fadersMoved.empty();
+        // levels go on each track plugin's MIX TRIM: exact, instant, and checked by its answer. The faders stay
+        // yours (POLISH keeps your fader moves).
+        const bool onFaders = false;
         auto tr = mst::planTracks (in, genres[(size_t) target.index], tracks, mixSeries, ridden, keyed, true, onFaders);
         if (! fadersMoved.empty())
             for (auto& t : tr.tracks)
@@ -1121,6 +1172,26 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
                     t.faderDb = 0.0f;
                 }
         unmask = tr.unmask;
+        // GAIN STAGE, part of the plan: each track plugin's INPUT brings its raw recording to an even level, and its
+        // MIX TRIM takes the same amount back, so the balance comes out exactly as planned
+        for (auto& t : tr.tracks)
+        {
+            if (t.kind != "servant") continue;
+            const auto it = peers.find (t.id);
+            if (it == peers.end()) continue;
+            const auto in = it->second.extra.getProperty ("input", {});
+            if (! in.isObject()) continue;
+            const double current = in.getProperty ("gainDb", 0.0);
+            mst::StageMove mv;
+            if (! mst::stageInput (in.getProperty ("levelDb", -120.0), in.getProperty ("hitDb", -120.0), in.getProperty ("peakDb", -120.0),
+                                   in.getProperty ("seconds", 0.0), t.role, current, mv)) continue;
+            const float delta = mv.inputDb - (float) current;
+            t.params["input"] = mv.inputDb;
+            t.trimDb = juce::jlimit (-24.0f, 12.0f, t.trimDb - delta);
+            t.params["trim"] = t.trimDb;
+            t.why.insert (0, "GAIN STAGE: INPUT " + juce::String (mv.inputDb > 0 ? "+" : "") + juce::String (mv.inputDb, 1) + " dB (" + mv.why
+                             + "); MIX TRIM takes " + juce::String (delta, 1) + " dB back, so the balance is unchanged.");
+        }
         chainPlan.tracks = tr.tracks;
         chainPlan.tracksNote = tr.note;
         // The Master's own EQ only does what the tracks couldn't
@@ -1355,11 +1426,69 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         }
     }
     for (int k = busNotes.size(); --k >= 0;) chainPlan.onTracks.insert (0, busNotes[k]);
+    foldAddsIntoTrackPlugins();
     chainStage = 1;
     chainLog.clear();
     ++linkVersion;
     link->send (cdlink::Endpoint::makeMessage ("hello"));   // ask everyone to report right away
     return {};
+}
+
+// The Mix System never asks for another plugin. What an extra plugin would have done goes onto the track plugin
+// that's already there (a noise gate on Guitar or Drums, harmonics on Bass, Drums' clipper); what the track
+// plugins already do (Vocals' LEVELER, Bass's KICK SPACE, MIX FIT's pocket for the vocal) needs nothing more.
+// Afterlife stays an optional suggestion. Only a track with no track plugin at all is still asked for.
+void MasterProcessor::foldAddsIntoTrackPlugins()
+{
+    auto peerOn = [this] (const juce::String& track) -> const Peer*
+    {
+        for (auto& [id, p] : peers)
+            if (p.kind == "servant" && p.extra.getProperty ("track", "").toString().equalsIgnoreCase (track)) return &p;
+        return nullptr;
+    };
+    auto planFor = [this] (const juce::String& track) -> mst::TrackPlan*
+    {
+        for (auto& t : chainPlan.tracks) if (t.kind == "servant" && t.name.equalsIgnoreCase (track)) return &t;
+        return nullptr;
+    };
+    std::vector<mst::ChainPlan::TrackAdd> keep;
+    for (auto& a : chainPlan.adds)
+    {
+        if (a.kind == "servant") { keep.push_back (a); continue; }
+        if (a.kind == "afterlife") { chainPlan.onTracks.add ("OPTIONAL: Afterlife on " + a.track + ". " + a.why); continue; }
+        const auto* pr = peerOn (a.track);
+        auto* t = planFor (a.track);
+        const auto chain = pr != nullptr ? pr->extra.getProperty ("chain", "").toString() : juce::String();
+        if (t == nullptr) continue;
+        if (a.kind == "buzzkill" && (chain == "guitar" || chain == "drums"))
+        {
+            const double floorDb = pr->extra.getProperty ("noise", {}).getProperty ("floorDb", -70.0);
+            const float input = t->params.count ("input") ? t->params.at ("input") : (float) (double) pr->params.getProperty ("input", 0.0);
+            const float thr = juce::jlimit (-80.0f, -20.0f, (float) floorDb + input + 8.0f);
+            t->params["gateOn"] = 1.0f; t->params["gateThr"] = thr;
+            t->why.add ("GATE at " + juce::String (thr, 1) + " dB: the noise between parts sits at " + juce::String (floorDb + input, 1)
+                        + " dB, so the gate closes on it and opens for every note.");
+        }
+        else if (a.kind == "dominatrix" && chain == "bass")
+        {
+            t->params["polishOn"] = 1.0f; t->params["harmonics"] = 0.45f;
+            t->why.add ("HARMONICS 45%: " + a.why.upToFirstOccurrenceOf (".", true, false) + " Harmonics make it heard on phones and small speakers.");
+        }
+        else if (a.kind == "chopshop" && chain == "drums")
+        {
+            t->params["clipOn"] = 1.0f; t->params["clip"] = 0.35f;
+            t->why.add ("CLIP 35%: its hits make the mix's peaks; shaving them here keeps the punch and gives the master bus room.");
+        }
+        // Flatliner, Low Blow, The Freak on a track: the track plugins' own LEVELER, KICK SPACE and MIX FIT do it
+    }
+    chainPlan.adds = keep;
+    for (int k = chainPlan.onTracks.size(); --k >= 0;)
+    {
+        const auto& l = chainPlan.onTracks[k];
+        if (l.startsWith ("DEAD AIR") || l.startsWith ("FLATLINER") || l.startsWith ("LOW BLOW") || l.startsWith ("CUTTHROAT")
+            || l.startsWith ("THE FREAK") || l.startsWith ("UNMASK") || l.startsWith ("AFTERLIFE"))
+            chainPlan.onTracks.remove (k);
+    }
 }
 
 juce::String MasterProcessor::applyChain()
@@ -1377,7 +1506,7 @@ juce::String MasterProcessor::applyChain()
         const auto* step = chainPlan.step (s.kind);
         const auto peer = peers.at (s.peerId);   // a copy: setting an internal stage refreshes its entry
         sendSet (s.peerId, step->params, "Mix Bus: " + chainPlan.genreName + " prescription");
-        if (! step->notes.isEmpty())
+        if (! step->notes.isEmpty() && ! isInternal (s.peerId))
         {
             auto m = cdlink::Endpoint::makeMessage ("freak-notes");   // The Freak shows why each band is there
             juce::Array<juce::var> a;
@@ -1546,6 +1675,7 @@ juce::String MasterProcessor::refineChain()
         added.push_back ({ "Clipper", "CEILING  " + juce::String (cur, 1) + " > " + juce::String (next, 1) + " dB",
                            "Peaks still stick out " + juce::String (after.plr, 1) + " dB over the average after the chain; shaving another dB." });
     }
+    lastRefineChanges = (int) added.size();
     if (added.empty()) added.push_back ({ "Mix Bus", "NOTHING TO REFINE", "Loudness, peaks and low end landed where " + g.name + " records sit." });
     for (auto& a : added) chainLog.push_back (a);
     resetAnalysis();
@@ -1659,6 +1789,7 @@ juce::String MasterProcessor::nextStepName() const
         return heard.valid && heard.seconds >= 20.0 ? "PRESCRIBE" : "PLAY YOUR SONG";
     }
     if (chainOutdated()) return "UPDATE";
+    if (chainStage >= 2 && ! fineTuning().empty()) return "POLISH";
     return chainStage == 1 ? "APPLY" : "REFINE";
 }
 
@@ -1704,6 +1835,7 @@ juce::var MasterProcessor::linkReport() const
     o->setProperty ("version", JucePlugin_VersionString);
     o->setProperty ("stage", chainStage == 0 ? "not prescribed" : chainStage == 1 ? "prescribed" : "applied");
     o->setProperty ("next_step", nextStepName());
+    if (lastRefineChanges >= 0) o->setProperty ("refine_changed", lastRefineChanges);   // how many settings the last REFINE moved (0 = it all landed)
     o->setProperty ("update_pending", chainOutdated());
     {
         juce::Array<juce::var> pl;
@@ -1714,8 +1846,8 @@ juce::var MasterProcessor::linkReport() const
     o->setProperty ("link_version", 2);
     {   // Mix Bus's own stages, controls in real units (set them with the set-stage command)
         auto* bi = new juce::DynamicObject();
-        for (auto [id, name] : { std::pair<const char*, const char*> { kCutId, "clipper" }, { kDomId, "glue" } })
-            if (auto it = peers.find (id); it != peers.end()) bi->setProperty (name, it->second.params);
+        for (auto& stg : internalStages())
+            if (auto it = peers.find (stg.id); it != peers.end()) bi->setProperty (stg.stage, it->second.params);
         o->setProperty ("built_in", juce::var (bi));
     }
     {   // what you've moved by ear since Mix Bus last set it: POLISH keeps these
@@ -1909,7 +2041,7 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
     }
     if (type != "master-command") return;
 
-    const auto cmd = m.getProperty ("command", "").toString();
+    auto cmd = m.getProperty ("command", "").toString();
     const auto value = m.getProperty ("value", "").toString();
     // reply once the step has finished (PRESCRIBE and UPDATE wait for the Servants first)
     auto finish = [this, from, cmd] (const juce::String& error)
@@ -1923,6 +2055,12 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
         link->send (r, from);
     };
 
+    if (cmd == "next")   // whatever comes next: the step the main button would do
+    {
+        const auto step = nextStepName().toLowerCase();
+        if (step == "play your song") { finish ("Play the song first: Mix Bus needs at least 20 seconds of it (the whole song is best)."); return; }
+        cmd = step;
+    }
     if (cmd == "prescribe")
     {
         if (chainStage != 0) { finish ("There's already a prescription. Next step: " + nextStepName() + " (or start over)."); return; }
@@ -1978,11 +2116,10 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
             {
                 auto kind = v.getProperty ("kind", "").toString().toLowerCase(), track = v.getProperty ("track", "").toString();
                 const auto param = v.getProperty ("param", "").toString();
-                if (kind == "glue" || kind == "clipper")   // Mix Bus's own stages: no track needed
+                if (auto* stg = (kind == "glue" || kind == "clipper" || kind == "dynamic") ? internalStage (kind) : nullptr)   // Mix Bus's own stages: no track needed
                 {
-                    const juce::String id = kind == "glue" ? kDomId : kCutId;
-                    kind = kind == "glue" ? "dominatrix" : "chopshop";
-                    if (auto it = peers.find (id); it != peers.end()) track = it->second.extra.getProperty ("track", "Main").toString();
+                    kind = stg->kind;
+                    if (auto it = peers.find (stg->id); it != peers.end()) track = it->second.extra.getProperty ("track", "Main").toString();
                 }
                 if (kind.isNotEmpty() && track.isNotEmpty() && param.isNotEmpty()) extra.add ((kind + "|" + track + "|" + param).toLowerCase());
             }

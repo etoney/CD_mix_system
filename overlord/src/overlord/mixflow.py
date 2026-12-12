@@ -5,15 +5,15 @@
            3. START OVER (every Mix System plugin to pass-through, measurements cleared)
            4. listen: an offline export (Mix Bus and every track plugin measure the bounce as it renders)
            5. PRESCRIBE, compare the bounce to the references -> the plan, for the user to approve
-    apply  6. BALANCE: the level moves on the track faders first (visible in the mixer), then
-              APPLY, export (Mix Bus hears the result), REFINE, final export
+    apply  6. APPLY (gain staging, levels on MIX TRIM, tone, dynamics, the master bus), then the REFINE loop:
+              export, REFINE while it still moves something (at most twice); the last export is the final mix
            7. compare the final bounce to the references, before vs after
     polish (after the mix)
            polish_start: a snapshot of every fader and pan (Mix Bus keeps track of the plugin settings itself)
            (you fine-tune by ear: faders, pans, Afterlife send, any plugin control, Mix Bus's Clipper and Glue)
            polish: Mix Bus keeps every plugin control you moved, plus what your fader and pan moves need kept
-              (the track's MIX TRIM, the Glue's WIDTH); it listens again, plans the rest around your moves,
-              REFINE, final export, compare to the references
+              (the track's MIX TRIM, the Glue's WIDTH), plans the rest around your moves, then the REFINE
+              loop and the compare to the references
 
 Runs on a background thread; mix_status() reports progress and the result.
 """
@@ -64,9 +64,9 @@ class MixJob:
             if phase == "polish" and not self._load_polish():
                 raise RuntimeError("no POLISH snapshot yet: run polish_start right after the mix, then fine-tune, then polish")
             self.state, self.phase, self.error = "running", phase, None
-            if phase in ("plan", "polish", "gain-stage"):
+            if phase in ("plan", "polish"):
                 self.log, self.result = [], {}
-        target = {"plan": self._plan, "apply": self._apply, "polish": self._polish, "gain-stage": self._gain_listen}[phase]
+        target = {"plan": self._plan, "apply": self._apply, "polish": self._polish}[phase]
         args = (references, profile) if phase == "plan" else ()
         self.thread = threading.Thread(target=self._guard, args=(target, *args), daemon=True)
         self.thread.start()
@@ -85,52 +85,6 @@ class MixJob:
             if self.state in ("waiting_for_approval", "done"):
                 out["result"] = self.result
             return out
-
-    # ------------------------------------------------------------ gain stage
-    PLAY_LED, LOOP_LED = 0x5E, 0x56
-
-    def _gain_listen(self, target_db: float = gainstage.TARGET_DB, drum_hits_db: float = gainstage.DRUM_HITS_DB) -> None:
-        """Play the song once from the top (no export, so no clip warning) while every track plugin measures its
-        raw recording, then work out the GAIN STAGE plan. Nothing is changed: apply it with gain_stage."""
-        t = self.transport
-        if t is None:
-            raise RuntimeError("playing the song needs the control surface (Overlord's MIDI ports)")
-        secs = export.song_audio_seconds(export.song_dir())
-        if not secs:
-            raise RuntimeError("couldn't tell how long the song is (no recorded audio in its Media folder): "
-                               "play it through yourself, then run gain_stage")
-        servants = [p for p in self.cd.plugins() if p.kind == "servant"]
-        if not servants:
-            raise RuntimeError("no track plugins (Vocals, Guitar, Drums, Bass, Keys) are reporting on Castle Danger Link")
-        leds = t.leds()
-        if leds.get(self.PLAY_LED):
-            t.press("stop"); time.sleep(0.5)
-        loop_was_on = bool(leds.get(self.LOOP_LED))
-        if loop_was_on:   # a loop would play one part over and over instead of the whole song
-            t.press("cycle"); time.sleep(0.3)
-        for p in servants:
-            self.cd.send({"type": "measure-reset"}, to=p.id)
-        t.to_zero(); time.sleep(0.4)
-        self._say(f"playing the song from the top ({secs:.0f} s) while {len(servants)} track plugins listen")
-        t.press("play")
-        try:
-            end, nxt = time.time() + secs + 3.0, time.time() + 30
-            while time.time() < end:
-                time.sleep(0.5)
-                if time.time() >= nxt:
-                    nxt += 30
-                    self._say(f"  {max(0, end - time.time()):.0f} s to go")
-        finally:
-            t.press("stop"); time.sleep(0.4)
-            t.to_zero()
-            if loop_was_on:
-                t.press("cycle")
-        time.sleep(1.0)   # the track plugins' last status
-        plan = gainstage.plan(gainstage.servants_from_link(self.cd), target_db, drum_hits_db)
-        self._say(f"heard it: {len(plan['moves'])} tracks to stage, {len(plan['skipped'])} left as they are")
-        with self.lock:
-            self.result = {"plan": plan, "next": "Show the plan to the user; with their OK run gain_stage(apply=true)."}
-            self.state = "done"
 
     # ----------------------------------------------------------------- polish
     @staticmethod
@@ -208,15 +162,10 @@ class MixJob:
             self._say(f"  your pan {p['track']}: moved")
         for st in diff["settings"]:
             self._say(f"  your {st['plugin']} on {st['track'] or 'the master bus'}: {st['param']} {st['from']:g} -> {st['to']:g}")
-        self._bounce("Mix Bus and the track plugins hear your polished mix")
         self._say("POLISH: Mix Bus keeps your moves and plans the rest around them")
         self._master("polish", locks=diff["locks"], timeout=180.0)
         time.sleep(2.0)
-        self._bounce("Mix Bus hears the polish pass")
-        self._say("REFINE")
-        self._master("refine")
-        time.sleep(2.0)
-        final = self._bounce("final")
+        final = self._refine_loop("Mix Bus hears your polished mix")
         rep = self.cd.master_report()
         compare = self._compare(final) if self.refs else self._compare_profile(final)
         with self.lock:
@@ -449,8 +398,6 @@ class MixJob:
                 "score_before": (rep.get("report") or {}).get("score"),
                 "fix_items": [i["title"] for i in (rep.get("report") or {}).get("items", []) if i.get("type") in ("FIX", "CHECK")],
                 "master_bus": [{"plugin": s["plugin"], "role": s["role"]} for s in p.get("master_bus", [])],
-                "balance_faders": [{"track": m["track"], "role": m.get("role"), "fader_change_db": m["fader_change_db"]}
-                                   for m in p.get("balance_faders", [])],
                 "tracks": [{"track": t["track"], "plugin": t["plugin"], "plan": t["summary"], "why": t["why"]} for t in p.get("tracks", [])],
                 "asked_to_add": p.get("asked_to_add", []),
                 "cant_fix": p.get("cant_fix", []),
@@ -462,38 +409,27 @@ class MixJob:
             self.state = "waiting_for_approval"
         self._say(f"plan ready ({res['report'].get('next_step')}): waiting for the user's OK")
 
+    def _refine_loop(self, label: str) -> str:
+        """Bounce so Mix Bus hears the mix, REFINE; again only while REFINE still moves something (at most twice).
+        The last bounce is the final mix: when REFINE has nothing left to change, no extra bounce is made."""
+        for i in range(2):
+            bounce = self._bounce(label if i == 0 else "Mix Bus hears the refined mix")
+            res = self._master("refine")
+            changed = (res.get("report") or {}).get("refine_changed", 1)
+            if not changed:
+                self._say("REFINE: everything landed, so that bounce is the final mix")
+                return bounce
+            self._say(f"REFINE moved {changed} setting(s)")
+            time.sleep(2.0)
+        return self._bounce("final")
+
     def _apply(self) -> None:
-        # 1) levels first: the BALANCE on the faders, where you can see and adjust it
-        rep = self.cd.master_report()
-        moves = [m for m in (rep.get("prescription") or {}).get("balance_faders", []) if not m.get("done")]
-        balance_note = None
-        if moves:
-            if self.balance is None:
-                self._say("BALANCE: no control surface, so Mix Bus puts the level moves on MIX TRIM instead")
-            else:
-                self._say(f"BALANCE: moving {len(moves)} fader(s) first")
-                try:
-                    got = self.balance(moves)
-                except Exception as e:
-                    if "selected in Studio Pro" in str(e):   # stop before anything changes: the user can fix it
-                        raise
-                    # surface trouble: the moves go on TRIM at APPLY
-                    got = {"moved": [], "faders": [], "skipped": [{"track": m["track"], "why": str(e)} for m in moves]}
-                for f in got.get("faders", []):
-                    self._say(f"  fader {f['channel']}: {f['from_db']:+.1f} -> {f['to_db']:+.1f} dB ({', '.join(f['tracks'])})")
-                if got.get("moved"):
-                    self._master("faders-done", tracks=got["moved"])
-                for sk in got.get("skipped", []):
-                    self._say(f"  {sk['track']}: left to TRIM ({sk['why']})")
-                balance_note = got
-        self._say("APPLY")
+        # Mix Bus does it all in one APPLY: each track's gain staging (INPUT), its level (MIX TRIM), its tone and
+        # dynamics, and the master bus. The faders stay the user's.
+        self._say("APPLY: gain staging, levels, tone and dynamics on every track, and the master bus")
         self._master("apply")
         time.sleep(2.0)
-        self._bounce("Mix Bus hears the applied mix")
-        self._say("REFINE")
-        self._master("refine")
-        time.sleep(2.0)
-        final = self._bounce("final")
+        final = self._refine_loop("Mix Bus hears the applied mix")
         rep = self.cd.master_report()
         compare = self._compare(final)
         with self.lock:
@@ -509,7 +445,6 @@ class MixJob:
                 "tone_vs_references_after_db": compare.get("tone_vs_references_db"),
                 "final_mix": compare.get("mix"),
                 "remaining": compare.get("worst_ranges"),
-                "balance_faders": balance_note,
             }
             self.state = "done"
         self._say("done")

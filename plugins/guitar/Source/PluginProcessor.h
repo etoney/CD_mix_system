@@ -4,6 +4,7 @@
 #include "Oracle.h"
 #include "Presets.h"
 #include "TrackLink.h"
+#include "NoiseGate.h"
 #include <map>
 
 class KrakenProcessor : public juce::AudioProcessor
@@ -39,7 +40,8 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     juce::AudioProcessorValueTreeState apvts;
     kraken::Engine engine;
-    std::unique_ptr<mixfit::TrackLink> mix;   // Mix Bus: measurements out, MIX FIT + settings in
+    std::unique_ptr<mixfit::TrackLink> mix;
+    mixfit::NoiseGate gate;   // Mix Bus sets it when it hears noise between the parts   // Mix Bus: measurements out, MIX FIT + settings in
     void updateTrackProperties (const TrackProperties& props) override { if (mix) mix->setTrackName (props.name.value_or (juce::String())); }
 
     // ---- THE ORACLE + LEARN (message thread)
