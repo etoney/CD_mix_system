@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a package version (GitHub release + downloads-macos / downloads-windows branches)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -101,3 +106,146 @@ jobs:
         with:
           name: plugins-${{ runner.os }}
           path: out
+
+  # The package's version: the build date (Chicago), plus .2, .3... for a second build that day.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      ver: ${{ steps.v.outputs.ver }}
+    steps:
+      - id: v
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: |
+          base=$(TZ=America/Chicago date +%Y.%m.%d); ver=$base; n=1
+          while gh release view "mix-system-v$ver" -R "${{ github.repository }}" >/dev/null 2>&1; do n=$((n+1)); ver="$base.$n"; done
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"; echo "Mix System $ver"
+
+  # One .pkg: the plugins, Overlord with its own Python, the Claude settings and the clean-up of the old Overlord.
+  # Built, signed, notarized and test-installed on every push to main; published only from Run workflow with "publish".
+  installer-macos:
+    needs: [version, build, checks]
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      HAVE_SIGNING: ${{ secrets.MACOS_CERT_APP_P12 != '' && secrets.MACOS_CERT_INSTALLER_P12 != '' }}
+      HAVE_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' }}
+      PKG_VER: ${{ needs.version.outputs.ver }}
+    defaults: { run: { working-directory: installer } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: plugins-macOS, path: built }
+      - name: Stage the plugins and Overlord
+        run: bash stage.sh macOS ../built
+      - name: Sign (Developer ID)
+        if: env.HAVE_SIGNING == 'true'
+        env:
+          MACOS_CERT_APP_P12: ${{ secrets.MACOS_CERT_APP_P12 }}
+          MACOS_CERT_INSTALLER_P12: ${{ secrets.MACOS_CERT_INSTALLER_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: bash mac/sign.sh
+      - name: Build the .pkg
+        run: bash mac/build.sh
+      - name: Notarize and staple
+        if: env.HAVE_NOTARY == 'true' && env.HAVE_SIGNING == 'true'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: bash mac/notarize.sh
+      - name: Warn when it isn't signed and notarized
+        if: env.HAVE_SIGNING != 'true' || env.HAVE_NOTARY != 'true'
+        run: echo "::warning::The Apple secrets aren't all set in this repo (see installer/mac/SIGNING.md), so macOS will block the pkg."
+      - name: Test-install it on this Mac
+        run: bash mac/test-install.sh
+      - name: Zip
+        run: |
+          D=Castle_Danger_Mix_System-v$PKG_VER-macOS
+          mkdir -p "/tmp/z/$D" && cp Castle_Danger_Mix_System-macOS.pkg "/tmp/z/$D/"
+          (cd /tmp/z && ditto -c -k --sequesterRsrc --keepParent "$D" "$GITHUB_WORKSPACE/installer/$D.zip")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macOS
+          path: |
+            installer/Castle_Danger_Mix_System-v*-macOS.zip
+            installer/versions-macOS.txt
+
+  installer-windows:
+    needs: [version, build]
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { PKG_VER: "${{ needs.version.outputs.ver }}" }
+    defaults: { run: { working-directory: installer } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: plugins-Windows, path: built }
+      - name: Stage the plugins
+        shell: bash
+        run: bash stage.sh Windows ../built
+      - name: Build the setup .exe (Inno Setup)
+        shell: pwsh
+        run: |
+          python windows/make_iss.py | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc build-win\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Test-install it on this PC
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath build-win\Castle_Danger_Mix_System-Windows.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; exit 1 }
+          $vst = "${env:CommonProgramFiles}\VST3"; $fail = 0
+          Get-Content versions-Windows.txt | ForEach-Object {
+            $name = ($_ -split ' ', 3)[2]
+            if (-not (Test-Path "$vst\$name.vst3")) { Write-Host "::error::$name.vst3 missing"; $fail = 1 }
+          }
+          Get-ChildItem "${env:ProgramFiles}\Castle Danger Music Company\Mix System Guides" | Format-Table Name
+          exit $fail
+      - name: Zip
+        shell: bash
+        run: |
+          D=Castle_Danger_Mix_System-v$PKG_VER-Windows
+          mkdir -p "z/$D" && cp build-win/Castle_Danger_Mix_System-Windows.exe "z/$D/"
+          (cd z && 7z a -tzip -mx=9 "../$D.zip" "$D" > /dev/null)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-Windows
+          path: |
+            installer/Castle_Danger_Mix_System-v*-Windows.zip
+            installer/versions-Windows.txt
+
+  # Run workflow with "publish": a GitHub release per version, and the newest zip on each downloads branch.
+  publish:
+    needs: [version, installer-macos, installer-windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}", PKG_VER: "${{ needs.version.outputs.ver }}" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: installer-*, path: art, merge-multiple: true }
+      - name: Release
+        run: |
+          set -e
+          {
+            echo "Castle Danger Mix System $PKG_VER: one installer for macOS (VST3 + AU, universal, with Overlord) and one for Windows (VST3)."
+            echo; echo "What's inside:"
+            awk '{v=$2; $1=""; $2=""; sub(/^  /,""); print "- " $0 " " v}' art/versions-macOS.txt
+            echo "- Overlord (macOS)"
+          } > notes.md
+          cat notes.md
+          gh release create "mix-system-v$PKG_VER" -R "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Castle Danger Mix System $PKG_VER" --notes-file notes.md art/*.zip
+      - name: Downloads branches
+        run: |
+          set -e
+          echo "$PKG_VER" > art/package-version.txt
+          for os in macOS Windows; do
+            br="downloads-$(echo $os | tr A-Z a-z)"; d="/tmp/$br"; rm -rf "$d"; mkdir -p "$d"
+            cp art/*-"$os".zip "art/versions-$os.txt" art/package-version.txt "$d/"
+            (cd "$d" && git init -q -b "$br" && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Mix System $PKG_VER for $os" \
+              && git -c http.postBuffer=157286400 push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" "$br")
+          done

@@ -3,3 +3,10 @@ build-*/
 *.png
 !docs/**/*.png
 .DS_Store
+installer/stage/
+installer/build-mac/
+installer/build-win/
+installer/build-sign/
+installer/versions-*.txt
+installer/*.pkg
+installer/*.zip

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Starts Overlord for the Claude app (this is the command in claude_desktop_config.json).
+# Everything Overlord needs lives in this user's Library, so it works for every account on the Mac
+# and an update of the Mix System never has to touch the Claude settings again.
+#   overlord-mcp           run the MCP server (what Claude does)
+#   overlord-mcp --setup   install or update Overlord's Python and libraries (the installer runs this)
+#   overlord-mcp --check   say whether everything is in place
+HERE="$(cd "$(dirname "$0")/.." && pwd)"          # /Library/Application Support/Castle Danger/Overlord
+DATA="$HOME/Library/Application Support/Castle Danger/Overlord"
+export UV_PROJECT_ENVIRONMENT="$DATA/venv"
+export UV_PYTHON_INSTALL_DIR="$DATA/python"
+export UV_CACHE_DIR="$DATA/cache"
+export UV_PYTHON_PREFERENCE=only-managed        # its own Python: never the system's, never a stub that asks for Xcode tools
+export UV_NO_PROGRESS=1
+mkdir -p "$DATA"
+UV="$HERE/bin/uv"
+SYNC=(--project "$HERE" --frozen --no-dev --no-editable --python 3.12)
+
+case "${1:-}" in
+  --setup)
+    "$UV" python install 3.12 && "$UV" sync "${SYNC[@]}"
+    exit $? ;;
+  --check)
+    exec "$UV" run "${SYNC[@]}" python -c "import overlord.server, rtmidi, numpy, scipy, soundfile, mcp; print('Overlord is ready')" ;;
+esac
+# the first start after an install that had no internet finishes the setup here
+exec "$UV" run "${SYNC[@]}" overlord "$@"

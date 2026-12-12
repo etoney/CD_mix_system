@@ -1,0 +1,22 @@
+#!/bin/bash
+# "Remove the old Overlord": the copy that was set up by hand in ~/overlord goes to the Trash
+# (not deleted, so anything kept in it can still be taken back out).
+LOG=/Library/Logs/Castle\ Danger\ Mix\ System.log
+exec >>"$LOG" 2>&1
+echo "== old Overlord $(date)"
+U=$(stat -f%Su /dev/console)
+if [ -z "$U" ] || [ "$U" = root ] || [ "$U" = loginwindow ]; then echo "nobody logged in: skipped"; exit 0; fi
+UH=$(dscl . -read "/Users/$U" NFSHomeDirectory | awk '{print $2}')
+OLD="$UH/overlord"
+CFG="$UH/Library/Application Support/Claude/claude_desktop_config.json"
+if [ -f "$CFG" ] && grep -q "$OLD/\|$OLD\"" "$CFG"; then
+  echo "the Claude app still starts Overlord from $OLD: left it in place"; exit 0
+fi
+if [ -f "$OLD/pyproject.toml" ] && grep -q '^name = "overlord"' "$OLD/pyproject.toml"; then
+  DEST="$UH/.Trash/overlord (old, $(date +%Y-%m-%d))"
+  n=2; while [ -e "$DEST" ]; do DEST="$UH/.Trash/overlord (old, $(date +%Y-%m-%d) $n)"; n=$((n+1)); done
+  mv "$OLD" "$DEST" && echo "moved $OLD to the Trash"
+else
+  echo "no old Overlord in $OLD"
+fi
+exit 0

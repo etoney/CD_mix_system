@@ -1,0 +1,6 @@
+# folder     bundle name   shown in the installer   what it is
+mix-bus      Mix Bus       Mix Bus                  The master bus: analysis, dynamic EQ, clipper and glue, and the plan for every track
+vocals       Vocals        Vocals                   Vocal track plugin (leveler, de-esser, tone)
+guitar       Guitar        Guitar                   Guitar track plugin (gate, glue, tone)
+drums        Drums         Drums                    Drum track plugin (gate, transients, glue, clipper)
+bass         Bass          Bass                     Bass track plugin (squeeze, harmonics, tone)
