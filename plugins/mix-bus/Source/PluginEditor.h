@@ -3,26 +3,17 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "PluginProcessor.h"
 #include "CDUpdate.h"
+#include "Theme.h"
 
 #ifndef JucePlugin_VersionString
  #define JucePlugin_VersionString "dev"
 #endif
 
-class MasterLookAndFeel : public juce::LookAndFeel_V4
+class MasterLookAndFeel : public neo::LookAndFeel
 {
 public:
     MasterLookAndFeel();
-    juce::Font getTextButtonFont (juce::TextButton&, int h) override;
     juce::Font getLabelFont (juce::Label& l) override { return l.getFont(); }
-    juce::Font getPopupMenuFont() override;
-    void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool hi, bool down) override;
-    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool hi, bool down) override;
-    void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
-                        int thumbStart, int thumbSize, bool over, bool down) override;
-    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float startAngle, float endAngle, juce::Slider&) override;
-    void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
-                           juce::Slider::SliderStyle, juce::Slider&) override;
-    juce::Image rustDisc;
 };
 
 // Segmented row of rusty buttons. Bound to a choice parameter, or free (onChange) when p == nullptr.
@@ -230,6 +221,35 @@ private:
     juce::Rectangle<int> panel;
 };
 
+// OVERLORD: what Claude's Overlord is doing with this mix (from its link messages), with STOP and APPROVE.
+// When Overlord isn't connected it shows the next step instead, so the column always says what comes next.
+class OverlordPanel : public juce::Component
+{
+public:
+    explicit OverlordPanel (MasterProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void refresh (const juce::String& nextTitle, const juce::String& nextDetail);
+    juce::TextButton stopButton { "STOP" }, approveButton { "APPROVE" };
+private:
+    MasterProcessor& proc;
+    juce::var status;
+    juce::String nextTitle, nextDetail;
+    float spin = 0;
+};
+
+// Mix Bus's own stages as ring gauges: DYNAMIC EQ, CLIPPER, GLUE
+class StageStrip : public juce::Component
+{
+public:
+    explicit StageStrip (juce::AudioProcessorValueTreeState& s);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+private:
+    struct Gauge { juce::String label, stage; std::unique_ptr<juce::Slider> slider; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att; };
+    std::vector<Gauge> gauges;
+};
+
 class MasterEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -333,6 +353,11 @@ private:
     juce::Viewport logViewport;
     ChangeLog changeLog;
     juce::TextButton newRxButton { "START OVER" };
+    juce::TextButton navAnalyze { "ANALYZE" }, navMix { "MIX" };
+    OverlordPanel overlord { proc };
+    StageStrip stages { proc.apvts };
+    juce::Rectangle<int> sidebarArea, mainArea, rightArea, headerArea;
+    int lastOverlord = -1, overlordTick = 0;
     bool lastOutdated = false;
     int lastLinkVersion = -1, lastChainSig = -1;
     int lastRemote = -1;   // Overlord ran a step: follow it on screen

@@ -111,6 +111,10 @@ def test_the_whole_mix_system(system):
     vox = cd.find("Lead Vox")
     assert vox.extra.get("chain") == "vocals" and vox.extra.get("role") == "Lead Vocal"
 
+    # the OVERLORD panel in Mix Bus hears what Overlord is doing
+    cd.publish({"state": "running", "title": "MIX IT: THE PLAN", "progress": ["exporting (listening pass)"]})
+    assert _wait(lambda: (cd.master_report().get("overlord_panel") or {}).get("title") == "MIX IT: THE PLAN", 6)
+
     # 2) the song plays: Mix Bus and Vocals both listen
     cd.master_command("measure-again")
     cd.play(30.0)

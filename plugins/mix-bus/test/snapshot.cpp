@@ -1604,6 +1604,36 @@ int main (int argc, char** argv)
         pump (800);
         pme->refreshNow();
         check (writePng (ped->createComponentSnapshot (ped->getLocalBounds(), true, 2.0f), dir.getChildFile ("gui_plugins_applied.png")), "MY PLUGINS: applied, with the change log");
+        {   // the OVERLORD column while Overlord works, then waiting for your OK
+            auto st = cdlink::Endpoint::makeMessage ("overlord-status");
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("state", "running"); o->setProperty ("title", "MIX IT: APPLY");
+            juce::Array<juce::var> prog;
+            for (auto* l : { "12:01:02 found Mix Bus and 6 track plugins", "12:01:09 aiming at profile 'Godsmack'", "12:02:40 APPLY: gain staging, levels, tone and dynamics on every track, and the master bus",
+                             "12:02:44 exporting (Mix Bus hears the applied mix) - Mix Bus and the track plugins listen while it renders" }) prog.add (l);
+            o->setProperty ("progress", prog);
+            st->setProperty ("status", juce::var (o));
+            overlord.send (st);
+            pump (300);
+            pme->refreshNow(); pme->refreshNow(); pme->refreshNow();
+            check (p.getOverlordStatus().getProperty ("title", "").toString() == "MIX IT: APPLY", "the OVERLORD column hears what Overlord is doing");
+            check (writePng (ped->createComponentSnapshot (ped->getLocalBounds(), true, 1.0f), dir.getChildFile ("gui_overlord_running.png")), "OVERLORD: running");
+            auto* o2 = new juce::DynamicObject();
+            o2->setProperty ("state", "waiting_for_approval"); o2->setProperty ("title", "MIX IT: THE PLAN");
+            auto* plan = new juce::DynamicObject();
+            plan->setProperty ("aimed_at", "Godsmack"); plan->setProperty ("score_before", 45); plan->setProperty ("tracks", 6);
+            juce::Array<juce::var> fx; fx.add ("DIGITAL CLIPPING"); fx.add ("TOO MUCH AIR"); fx.add ("LOW MIDS BUILD UP");
+            plan->setProperty ("fixes", fx);
+            o2->setProperty ("plan", juce::var (plan));
+            auto st2 = cdlink::Endpoint::makeMessage ("overlord-status");
+            st2->setProperty ("status", juce::var (o2));
+            overlord.send (st2);
+            pump (300);
+            pme->refreshNow(); pme->refreshNow(); pme->refreshNow();
+            pme->showPage (0);
+            check (writePng (ped->createComponentSnapshot (ped->getLocalBounds(), true, 1.0f), dir.getChildFile ("gui_overlord_waiting.png")), "OVERLORD: waiting for your OK");
+            pme->showPage (1);
+        }
 
         // 3b) a track plugin added after APPLY: the main button says UPDATE, which plans it in from the
         //     same analysis (no replay) and sends it its settings, still applied

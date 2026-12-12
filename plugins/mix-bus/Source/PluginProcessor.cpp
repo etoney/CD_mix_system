@@ -1491,6 +1491,23 @@ void MasterProcessor::foldAddsIntoTrackPlugins()
     }
 }
 
+juce::var MasterProcessor::getOverlordStatus() const
+{
+    const juce::ScopedLock sl (overlordLock);
+    if (juce::Time::getMillisecondCounterHiRes() - overlordStatusMs > 6000.0) return {};   // no word for 6 s: Overlord isn't there
+    return overlordStatus;
+}
+
+void MasterProcessor::sendOverlordAction (const juce::String& action)
+{
+    if (! link) return;
+    auto m = cdlink::Endpoint::makeMessage ("overlord-action");
+    m->setProperty ("action", action);
+    juce::String to;
+    { const juce::ScopedLock sl (overlordLock); to = overlordId; }
+    link->send (m, to.isNotEmpty() ? to : juce::String ("*"));
+}
+
 juce::String MasterProcessor::applyChain()
 {
     if (! chainPlan.valid) return "Press PRESCRIBE first.";
@@ -1843,6 +1860,7 @@ juce::var MasterProcessor::linkReport() const
         o->setProperty ("polish_locks", pl);   // POLISH: "kind|track|param" kept as you set them
     }
     o->setProperty ("system", "Castle Danger Mix System");
+    if (auto ov = getOverlordStatus(); ov.isObject()) o->setProperty ("overlord_panel", ov);   // what the OVERLORD panel shows
     o->setProperty ("link_version", 2);
     {   // Mix Bus's own stages, controls in real units (set them with the set-stage command)
         auto* bi = new juce::DynamicObject();
@@ -2032,6 +2050,15 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
     const auto type = m.getProperty ("type", "").toString();
     if (from.isEmpty()) return;
     overlordSeenMs = juce::Time::getMillisecondCounterHiRes();
+    if (m.getProperty ("type", "").toString() == "overlord-status")   // the OVERLORD panel: what it's doing
+    {
+        const juce::ScopedLock sl (overlordLock);
+        overlordStatus = m.getProperty ("status", {});
+        overlordId = from;
+        overlordStatusMs = overlordSeenMs;
+        ++overlordVersion;
+        return;
+    }
     if (type == "master-query")
     {
         auto r = cdlink::Endpoint::makeMessage ("master-report");

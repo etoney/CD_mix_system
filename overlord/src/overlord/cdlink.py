@@ -95,12 +95,34 @@ class CDLink:
         self.last_error: str | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # the OVERLORD panel in Mix Bus: what Overlord is doing (sent every 2 s), and its APPROVE / STOP buttons
+        self.panel_status: dict = {"state": "idle"}
+        self.on_action = None          # callable(action: str) for "approve" / "stop" from the panel
+        self._beat: threading.Thread | None = None
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name="cdlink", daemon=True)
             self._thread.start()
+        if self._beat is None:
+            self._beat = threading.Thread(target=self._heartbeat, name="cdlink-panel", daemon=True)
+            self._beat.start()
+
+    def _heartbeat(self) -> None:
+        while not self._stop.wait(2.0):
+            self.publish()
+
+    def publish(self, status: dict | None = None) -> None:
+        """Tell Mix Bus's OVERLORD panel what Overlord is doing (also sent every 2 s, so it knows Overlord is there)."""
+        if status is not None:
+            with self.lock:
+                self.panel_status = dict(status)
+        if self.connected:
+            try:
+                self.send({"type": "overlord-status", "status": self.panel_status})
+            except (RuntimeError, OSError):
+                pass
 
     def stop(self) -> None:
         self._stop.set()
@@ -171,6 +193,10 @@ class CDLink:
             return
         pid, kind, mtype = m.get("from", ""), m.get("kind", ""), m.get("type", "")
         if not pid or kind == "overlord":
+            return
+        if mtype == "overlord-action" and kind == "master":   # a button on Mix Bus's OVERLORD panel
+            if self.on_action is not None:
+                threading.Thread(target=self.on_action, args=(str(m.get("action", "")),), daemon=True).start()
             return
         with self.lock:
             if mtype in ("master-report", "master-result") and to == self.id:

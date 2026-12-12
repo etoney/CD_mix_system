@@ -317,3 +317,19 @@ def test_listening_pass_runs_with_the_main_fader_down_and_puts_it_back(setup):
     assert st["state"] == "waiting_for_approval", st
     assert t.during == [("listening pass", -12.0)] and t.db == 0.0   # down for the bounce, back after
     assert any("main fader" in n for n in st["result"]["before_vs_references"]["notes"])
+
+
+def test_the_overlord_panel_approves_and_stops(setup):
+    cd, hub, refs, n = setup
+    job = mixflow.MixJob(cd)
+    job.start("plan", str(refs), None)
+    st = wait(job)
+    assert job.panel()["state"] == "waiting_for_approval" and job.panel()["plan"]["aimed_at"]
+    job.panel_action("approve")              # APPROVE in Mix Bus = the user's OK
+    st = wait(job, ("done", "failed"))
+    assert st["state"] == "done" and "apply" in hub.commands
+    assert job.panel()["done"]["final_bounce"]
+    job.start("plan", str(refs), None)
+    job.panel_action("stop")                 # STOP in Mix Bus: ends between steps
+    st = wait(job, ("failed", "waiting_for_approval"))
+    assert st["state"] == "failed" and "stopped" in st["error"]

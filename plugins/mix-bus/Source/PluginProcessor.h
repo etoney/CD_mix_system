@@ -163,6 +163,9 @@ public:
     juce::String peerPluginName (const juce::String& id, const juce::String& kind) const;
     juce::String peerPluginNameForKind (const juce::String& kind) const;
     void foldAddsIntoTrackPlugins();
+    juce::var getOverlordStatus() const;          // empty when Overlord isn't connected
+    void sendOverlordAction (const juce::String& action);   // "approve" / "stop", from the OVERLORD panel
+    std::atomic<int> overlordVersion { 0 };
     int lastRefineChanges = -1;   // settings the last REFINE moved
     static bool isTrackKind (const juce::String& k) { return k == "servant" || k == "buzzkill" || k == "flatliner" || k == "lowblow" || k == "afterlife"; }
     // a plugin sitting on a track: the track-only kinds, plus a Cutthroat or Dominatrix whose DAW track
@@ -242,6 +245,10 @@ private:
     // BALANCE on the faders: Overlord (Claude) moves them and says so; until then the moves go on TRIM at APPLY
     std::set<juce::String> fadersMoved;          // Servant ids whose fader Overlord set for this plan
     double overlordSeenMs = -1.0e9;              // last message from Overlord
+    juce::CriticalSection overlordLock;
+    juce::var overlordStatus;                    // the OVERLORD panel: what Overlord last said it's doing
+    juce::String overlordId;
+    double overlordStatusMs = -1.0e9;
     bool overlordHere() const { return juce::Time::getMillisecondCounterHiRes() - overlordSeenMs < 10.0 * 60.0 * 1000.0; }
     mst::ChainPlan chainPlan;
     std::vector<LogEntry> chainLog;

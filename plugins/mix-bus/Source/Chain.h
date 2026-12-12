@@ -246,7 +246,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
         {
             juce::StringArray what;
             for (auto& b : fp.bands) what.add (juce::String (bandDefs()[(size_t) b.range].label));
-            ChainStep s { "freak", "The Freak", "Dynamic EQ: cuts " + what.joinIntoString (", ") + " only in the moments they jump out, so nothing gets dulled the rest of the time." };
+            ChainStep s { "freak", "Dynamic EQ", "Cuts " + what.joinIntoString (", ") + " only in the moments they jump out, so nothing gets dulled the rest of the time." };
             s.params = fp.params;
             s.notes = fp.notes;
             c.steps.push_back (s);
@@ -259,7 +259,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
                                           + (b.type == 2 ? "HIGH SHELF " : "") + fq + ") DEPTH", b.depth, "dB",
                         b.why + " Threshold " + juce::String (b.thr, 1) + " dB, so the range's ordinary ups and downs pass untouched.");
             }
-            change ("freak", "amount", "AMOUNT", 100.0f, "%", "Every band at the depth set above. Turn it down if you want The Freak gentler overall.");
+            change ("freak", "amount", "AMOUNT", 100.0f, "%", "Every band at the depth set above. Turn it down if you want the Dynamic EQ gentler overall.");
         }
     }
 
@@ -366,7 +366,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
         c.masterFix = mf;
         c.masterEq = fx.p.eqOn;
         const bool freak = c.step ("freak") != nullptr;
-        if (fx.p.eqOn) change ("master", "eq", "TONE MATCH EQ", 1.0f, "ON", fx.whyEq + (freak ? juce::String (" (The Freak handles the ranges that jump around; this is the steady balance.)")
+        if (fx.p.eqOn) change ("master", "eq", "TONE MATCH EQ", 1.0f, "ON", fx.whyEq + (freak ? juce::String (" (the Dynamic EQ handles the ranges that jump around; this is the steady balance.)")
                                                                                        : juce::String (" (None of your linked plugins does static EQ, so Mix Bus does this part.)")));
         change ("master", "loud", "SAFETY LIMITER", mf.ceilingDb, headroom ? "-6 dBTP" : "-1 dBTP",
                 juce::String ("Catches any peak the EQ pushes over ") + (headroom ? "-6" : "-1") + " dBTP. With no gain it only acts on stray peaks.");

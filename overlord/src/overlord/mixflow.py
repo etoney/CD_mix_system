@@ -53,6 +53,8 @@ class MixJob:
         self.error: str | None = None
         self.refs: list[Path] = []
         self.before_bounce: str | None = None
+        self.stop_requested = False
+        cd.on_action = self.panel_action   # Mix Bus's OVERLORD panel: APPROVE / STOP
 
     # ----------------------------------------------------------------- public
     def start(self, phase: str, references: str | None, profile: str | None) -> dict:
@@ -64,6 +66,7 @@ class MixJob:
             if phase == "polish" and not self._load_polish():
                 raise RuntimeError("no POLISH snapshot yet: run polish_start right after the mix, then fine-tune, then polish")
             self.state, self.phase, self.error = "running", phase, None
+            self.stop_requested = False
             if phase in ("plan", "polish"):
                 self.log, self.result = [], {}
         target = {"plan": self._plan, "apply": self._apply, "polish": self._polish}[phase]
@@ -241,9 +244,49 @@ class MixJob:
         return compare
 
     # ---------------------------------------------------------------- helpers
+    # ------------------------------------------------------- OVERLORD panel
+    PHASE_TITLES = {"plan": "MIX IT: THE PLAN", "apply": "MIX IT: APPLY", "polish": "POLISH"}
+
+    def panel(self) -> dict:
+        """What Mix Bus's OVERLORD panel shows."""
+        with self.lock:
+            out = {"state": self.state, "title": self.PHASE_TITLES.get(self.phase, self.phase.upper()),
+                   "progress": self.log[-6:], "error": self.error}
+            if self.state == "waiting_for_approval":
+                r = self.result
+                out["plan"] = {"aimed_at": r.get("aimed_at"), "score_before": r.get("score_before"),
+                               "fixes": (r.get("fix_items") or [])[:4], "tracks": len(r.get("tracks") or [])}
+            if self.state == "done":
+                r = self.result
+                out["done"] = {"score_after": r.get("score_after"), "changes": len(r.get("changes") or []),
+                               "final_bounce": r.get("final_bounce")}
+            return out
+
+    def _publish(self) -> None:
+        try:
+            self.cd.publish(self.panel())
+        except Exception:   # the panel is a view: never let it stop the job
+            pass
+
+    def panel_action(self, action: str) -> None:
+        """APPROVE starts the apply step (the user's OK, given in Mix Bus); STOP ends the job between steps."""
+        if action == "approve":
+            if self.state == "waiting_for_approval":
+                self._say("APPROVED in Mix Bus")
+                self.start("apply", None, None)
+        elif action == "stop":
+            if self.state == "running":
+                self.stop_requested = True
+                self._say("STOP pressed in Mix Bus: stopping after this step")
+
+    def _check_stop(self) -> None:
+        if self.stop_requested:
+            raise RuntimeError("stopped from Mix Bus's OVERLORD panel")
+
     def _say(self, text: str) -> None:
         with self.lock:
             self.log.append(f"{time.strftime('%H:%M:%S')} {text}")
+        self._publish()
 
     def _guard(self, fn, *args) -> None:
         try:
@@ -254,14 +297,17 @@ class MixJob:
                 self.error = f"{exc}"
                 self.log.append(f"FAILED: {exc}")
                 self.log.append(traceback.format_exc(limit=2).strip().splitlines()[-1])
+        self._publish()
 
     def _master(self, command: str, value: str = "", timeout: float = 120.0, **extra) -> dict:
+        self._check_stop()
         res = self.cd.master_command(command, value, timeout=timeout, **extra)
         if not res["ok"]:
             raise RuntimeError(f"Mix Bus refused {command.upper()}: {res.get('error')}")
         return res
 
     def _bounce(self, label: str) -> str:
+        self._check_stop()
         self._say(f"exporting ({label}) - Mix Bus and the track plugins listen while it renders")
         out = export.export("mixdown", timeout=1200)
         for note in out.get("notes", []):
