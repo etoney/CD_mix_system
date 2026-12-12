@@ -15,7 +15,7 @@ Overlord's side is `overlord/src/overlord/cdlink.py`. Change them together, and 
 
 | kind | who | notes |
 |---|---|---|
-| `master` | **Mix Bus** | the master-bus brain. Its CLIPPER and GLUE are built in (not separate plugins on the link) |
+| `master` | **Mix Bus** | the master-bus brain. Its DYNAMIC EQ, CLIPPER and GLUE are built in (not separate plugins on the link) |
 | `servant` | **Vocals, Guitar, Drums, Bass, Keys** | `extra.chain` says which (`"vocals"`, `"guitar"`...); `name` is its display name |
 | `overlord` | **Overlord** | a client only: it never becomes the hub and never sends `status` |
 | `testhost` | the end-to-end test hosts | test only (`shared/LinkHost.h`) |
@@ -64,9 +64,10 @@ MIX TRIM.
 
 | command | what |
 |---|---|
-| `prescribe`, `update`, `apply`, `refine` | exactly Mix Bus's buttons. APPLY never waits for a missing optional bus plugin (The Freak): its part is left out and logged |
+| `next` | whatever the main button shows: PRESCRIBE, UPDATE, APPLY, REFINE or POLISH |
+| `prescribe`, `update`, `apply`, `refine` | exactly Mix Bus's buttons. The plan includes each track's gain staging (`input`) and level (`trim`, MIX TRIM): no fader moves. APPLY never waits for a missing optional plugin: its part is left out and logged |
 | `polish` {locks?, clear?} | keeps every control the user moved since Mix Bus set it (Mix Bus finds them itself), plus Overlord's `locks` [{kind, track, param}] for what only Overlord can see (fader moves → `servant`/track/`trim`; pans → `glue`/`width`, `bassMono`). Then plans the rest around them |
-| `set-stage` {stage: `clipper`/`glue`, params} | sets Mix Bus's built-in stages directly (controls as `built_in` lists them) |
+| `set-stage` {stage: `dynamic`/`clipper`/`glue`, params} | sets Mix Bus's built-in stages directly (controls as `built_in` lists them) |
 | `faders-done` {tracks} | Overlord moved these BALANCE faders in the mixer |
 | `measure-again`, `start-over` | clear what was heard / everything back to neutral |
 | `genre` value | a genre or My Profiles name, or `auto` |
@@ -79,6 +80,23 @@ MIX TRIM.
 `system` ("Castle Danger Mix System" — Overlord refuses anything else), `link_version` (2), `stage`, `next_step`,
 `update_pending`, `heard` / `heard_after`, `report` / `report_after` (score and items), `compared_with`, `genres`,
 `my_profiles`, `prescription` {master_bus, changes, tracks, balance_faders, asked_to_add, notes, cant_fix},
-`built_in` {clipper, glue}, `track_plugins` [{plugin, track, role, heard_seconds, input_level_db, input_gain_db,
+`built_in` {dynamic, clipper, glue}, `refine_changed` (settings the last REFINE moved; 0 = it all landed),
+`overlord_panel` (what Overlord last told the OVERLORD panel), `track_plugins` [{plugin, track, role, heard_seconds, input_level_db, input_gain_db,
 mix_trim_db}], `fine_tuning` [{plugin, track, control, from, to}], `polish_locks` ["kind|track|param"],
 `master_bus_status`, `your_tracks`, `what_i_changed` (the change log), `output`, `listening`.
+
+## The OVERLORD panel
+
+- `overlord-status` {status} — Overlord to everyone, every 2 s and at every step: {state (idle / running /
+  waiting_for_approval / done / failed), title, progress (the last lines), error, plan {aimed_at, score_before,
+  fixes, tracks} while waiting, done {score_after, changes, final_bounce}}. Mix Bus shows it in its OVERLORD column
+  and treats Overlord as gone after 6 s of silence.
+- `overlord-action` {action: `approve` / `stop`} — Mix Bus to Overlord, from the column's buttons. APPROVE is the
+  user's OK for the waiting plan (Overlord runs the apply step); STOP ends the running job between steps.
+
+## Plans never ask for another plugin
+
+What used to be "add Dead Air / Flatliner / Low Blow / The Freak / Cutthroat / Dominatrix" is now set on a plugin
+that's already there: a noise gate on Guitar (`gateOn`, `gateThr`, `gateRange`) or Drums, `harmonics` on Bass,
+`clip` on Drums, the Vocals LEVELER, Bass's KICK SPACE, Mix Bus's DYNAMIC EQ. Afterlife is an optional note. Only
+a track with no track plugin at all is still asked for.
