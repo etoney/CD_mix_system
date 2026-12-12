@@ -1,0 +1,196 @@
+===============================================================================
+  DRUMS  //  CONTROLS QUICK REFERENCE
+  Castle Danger Music Company  //  Drum Polish From The Deep
+===============================================================================
+
+Drums is an insert effect for drums. Put it on the drum bus, or on one drum
+track (kick, snare, toms or overheads), and set the SOURCE switch to match.
+It polishes the drums for the mix, and THE ORACLE tells you what to change
+at the source (the mics, the drums themselves, or your drum sampler) before
+you polish.
+
+The plugin is laid out top to bottom:
+
+  THE DEEP     a live picture of the drums: what comes in, what goes out,
+               and (in red, hanging from the top) what Drums is cutting
+  THE ORACLE   advice for the source, plus AUTO-SET
+  THE CHAIN    the polish, in the order the sound goes through it:
+               CLEANUP > RING > TRANSIENT > HARSHNESS > SCULPT > GLUE > POLISH
+
+Quick start: put Drums on the drums, pick the SOURCE, press AUTO-SET and play
+about eight seconds of the song (with a few hits that ring out and a stop or
+two). Fix what the Oracle lights up at the source, press START OVER, then
+fine-tune the chain by ear. Use HEAR REMOVED to check that Drums only
+removes the nasty bits.
+
+Tip: hover over any knob or switch for a one-line reminder. Double-click a
+knob to reset it, or double-click the value under it to type a number
+(e.g. "40 Hz", "5 kHz", "-3 dB", "40%").
+
+Latency: Drums delays the audio by 2048 samples (about 43 ms at 48 kHz;
+4096 at 88.2/96 kHz) and reports it to your DAW, which compensates
+automatically. If you put Drums on only some drum tracks, your DAW keeps
+them in time with the rest.
+
+
+-------------------------------------------------------------------------------
+SOURCE (what Drums is on)
+-------------------------------------------------------------------------------
+  KIT BUS    the whole kit (a drum bus, or a stereo drum sampler output)
+  KICK       a kick mic or kick track
+  SNARE      a snare mic or snare track
+  TOMS       a tom mic or a toms bus
+  OVERHEADS  overheads or cymbal mics
+
+The switch doesn't change the sound by itself. It tells the Oracle what to
+listen for (a kick should be boomy, a snare shouldn't) and tells AUTO-SET
+which settings suit that drum.
+
+
+-------------------------------------------------------------------------------
+THE ORACLE (advice for the source)
+-------------------------------------------------------------------------------
+The Oracle listens to what comes IN (before any of Drums's own controls) and
+lights a lamp for each check:
+
+  green   fine for a mix
+  amber   worth a look
+  red     fix this at the source
+  dark    not heard enough yet
+
+  ROOM    Lots of room or reverb printed on the drums: each hit hangs on
+          long after it lands. Try: pull the room mics (or the sampler's
+          room / ambience faders) down and add space later on a send.
+          Drums's SUSTAIN (turned down) tightens what's left.
+  BLEED   (single drum tracks) Quieter hits between the main ones: other
+          drums spilling into the mic. Try: move the mic closer or angle it
+          away from the hi-hat and cymbals. Drums's GATE does the rest.
+  RING    Ringing overtones hang on after each hit. Try: tune the drum or
+          add a little damping (gel pads, tape, an O-ring). Drums's RING
+          ducks it.
+  BOX     Boxy, cardboard low mids (300-600 Hz). Try: move the mic off the
+          centre of the head or a little further from the shell. Drums's
+          BOX cuts it.
+  HARSH   Harsh cymbal wash and stick clatter (3-8 kHz). Try: raise the
+          overheads or turn them away from the cymbals, darker cymbals, or
+          lower the cymbals in the sampler. Drums's HARSHNESS takes the
+          edge off. Amber can also mean the opposite: too dull.
+  LOWS    Kick and kit bus: the kick's low end hangs on too long (flabby,
+          boomy). Try: damp the kick or shorten its decay in the sampler.
+          Snare, toms, overheads: more low end than that drum needs (kick
+          boom spilling in). Drums's LOW CUT takes care of it.
+  PHASE   (stereo tracks) The two sides cancel in the low end, so the drums
+          go thin in mono. Red: flip the polarity on one mic. Amber: the
+          mics aren't lined up (put both overheads the same distance from
+          the snare).
+  SQUASH  The drums are already squashed: the hits have little punch left.
+          Try: back off the compression or limiter before Drums (or the
+          sampler's bus compression). Drums's ATTACK brings some snap back.
+          The PUNCH gauge shows where the drums sit, from SQUASHED to WIDE
+          OPEN.
+  LEVEL   Clipping going in, or very quiet. Aim for hits peaking around
+          -10 to -6 dBFS.
+
+The Oracle only hears the sound, so it can't know what caused it: each
+finding says what it heard and the usual fix. When one of Drums's own
+controls is already set to take care of a finding (after AUTO-SET, say),
+that lamp drops a level and says which control is doing it. Its memory is
+about the last few seconds of playing, so it follows your changes; press
+START OVER to start fresh after a big change.
+
+  AUTO-SET       Click it, then play about eight seconds of the drums. The
+                 button counts up (PLAYING... 45%) and then reads AUTO-SET
+                 DONE: Drums has set LOW CUT, the GATE (on single drum
+                 tracks with bleed), RING, TRANSIENT, HARSHNESS, SCULPT,
+                 GLUE, SMASH and CLIP for your drums. INPUT, OUTPUT and
+                 SOURCE are left alone. The preset name shows "Auto-set".
+                 Click again while it counts to cancel.
+  START OVER     The Oracle forgets what it heard and listens fresh (use it
+                 after you change the mics, the drums or the sampler).
+
+
+-------------------------------------------------------------------------------
+THE CHAIN
+-------------------------------------------------------------------------------
+Every stage has its own ON switch. A plate glows while its stage is on.
+
+CLEANUP
+  LOW (switch) + LOW CUT    24 dB/oct high-pass, 20-250 Hz (default 30 Hz).
+                            Kick and kit bus 30-40 Hz, toms 50-70, snare
+                            80-120, overheads 100-200.
+  GATE (switch) + GATE      Gate threshold (-80 to 0 dB): hits louder than
+                            this open the gate. Set it between the bleed and
+                            your drum (AUTO-SET does). It looks ahead, so the
+                            attacks stay whole. Off by default.
+  RANGE                     How far the gate turns the bleed down between
+                            hits (0-40 dB). 10-15 dB sounds natural, 30+
+                            shuts it off.
+
+RING  (ring and resonance control)
+  Finds overtones that hang on after a hit (snare and tom ring, a boxy kick
+  note) and ducks them, easing off on the hit itself so the attack stays.
+  The red curve in THE DEEP shows the cuts.
+  DEPTH     How hard it ducks (0-100%).
+  FOCUS     Low: catches broad, boxy ringing. High: surgical, only narrow
+            singing overtones.
+  SPEED     How fast the cuts let go. Slow is smoother, fast keeps more of
+            the drum's own tone.
+
+TRANSIENT
+  ATTACK    Up for more snap and stick on each hit, down to soften them
+            (-100% to +100%).
+  SUSTAIN   Down for tighter, drier drums (shorter tails, less room), up for
+            bigger, longer ones (-100% to +100%).
+
+HARSHNESS  (dynamic band, 3-8 kHz)
+  Tames cymbal wash and stick clatter only while it jumps out.
+  AMOUNT    How much (0-100%).
+  FREQ      Centre of the band. AUTO-SET puts it where your drums are
+            harshest.
+
+SCULPT  (four broad tone controls)
+  THUMP     Low-end weight around 65 Hz, kick and floor tom (+/-6 dB).
+  BOX       Cuts the boxy, cardboard area around 450 Hz (0 to -10 dB).
+            Turn UP to clean it.
+  CRACK     Snare crack and beater click around 2.5 kHz (+/-6 dB).
+  AIR       Cymbal shimmer above 10 kHz (+/-6 dB).
+
+GLUE
+  GLUE      Drum-bus compression that follows the playing level: the hits
+            come through and the kit sits together.
+  SMASH     Blends a crushed copy of the drums in underneath (parallel
+            compression): thicker and louder between the hits.
+
+POLISH
+  CLIP (switch) + CLIP  Soft clipper on the peaks: more level and grit, with
+            a ceiling at -1 dBFS.
+  INPUT     Level into the chain (-24 to +24 dB). The Oracle always judges
+            the drums' own level.
+  MIX       Blend of the polished drums with the untouched ones.
+  OUTPUT    Level out (-24 to +24 dB).
+  Meters    IN and OUT peak levels.
+
+HEAR REMOVED  (right end of THE DEEP)
+  Hear ONLY what the GATE, RING and HARSHNESS take out. It should sound like
+  bleed, ringing overtones and cymbal fizz; if you hear the drum's body,
+  turn those controls down.
+
+
+-------------------------------------------------------------------------------
+PRESETS
+-------------------------------------------------------------------------------
+  Factory presets: Default, Metal Kit, Punk Kit, Room Tamer, Metal Kick,
+  Punk Kick, Snare Crack, Tight Toms, Smooth Overheads, Gentle Touch.
+  Presets never change INPUT or OUTPUT. Default and Gentle Touch keep your
+  SOURCE; the others set it to the drum they're made for.
+  < >      Step through the presets.
+  SAVE     Save the current settings as your own preset.
+  OPEN     Open your presets folder (to back up or share .makara files):
+             macOS:   ~/Library/Application Support/Castle Danger/Drums/Presets
+             Windows: %APPDATA%\Castle Danger\Drums\Presets
+  DELETE   Delete the selected user preset.
+
+  The UPDATE lamp on the Castle Danger plate lights up when a newer version
+  is on castledangermusic.com. Click it to open the download page.
+
+===============================================================================

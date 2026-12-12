@@ -1,0 +1,93 @@
+name: Build Castle Danger Mix System
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PLUGINS: Guitar Vocals Drums Bass
+
+jobs:
+  # DSP / Oracle tests and GUI snapshots for every plugin (Intel only, so it builds fast)
+  checks:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: DSP and Oracle tests
+        run: |
+          set -e
+          for p in $PLUGINS; do
+            t=$(echo "$p" | tr 'A-Z' 'a-z')_dsp_test
+            cmake --build build --config Release --parallel --target "$t"
+            "$(find build -type f -name "$t" -perm -u+x | head -1)"
+          done
+      - name: Plugin checks + GUI snapshots
+        run: |
+          set -e
+          for p in $PLUGINS; do
+            cmake --build build --config Release --parallel --target "${p}Snapshot"
+            mkdir -p "shots/$p"
+            "$(find build -type f -name "${p}Snapshot" -perm -u+x | head -1)" "$PWD/shots/$p/gui.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, windows-latest]   # the Intel runner still builds universal arm64 + x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          else
+            cmake -B build -DCMAKE_BUILD_TYPE=Release
+          fi
+      - name: Build VST3
+        shell: bash
+        run: for p in $PLUGINS; do cmake --build build --config Release --parallel --target "${p}_VST3"; done
+      - name: Build AU (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: for p in $PLUGINS; do cmake --build build --config Release --parallel --target "${p}_AU"; done
+      - name: Check universal + ad-hoc sign (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -e
+          for b in build/plugins/*/*_artefacts/Release/VST3/*.vst3 build/plugins/*/*_artefacts/Release/AU/*.component; do
+            [ -e "$b" ] || continue
+            n=$(basename "$b"); n="${n%.*}"
+            archs=$(lipo -archs "$b/Contents/MacOS/$n")
+            echo "$n: $archs"
+            if [[ "$archs" != *arm64* || "$archs" != *x86_64* ]]; then echo "::error::$n is not universal ($archs)"; exit 1; fi
+            codesign --force --deep -s - "$b"
+          done
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out
+          find build -path '*_artefacts/Release/VST3/*.vst3' -maxdepth 6 -prune -exec cp -R {} out/ \;
+          find build -path '*_artefacts/Release/AU/*.component' -maxdepth 6 -prune -exec cp -R {} out/ \; 2>/dev/null || true
+          ls out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugins-${{ runner.os }}
+          path: out

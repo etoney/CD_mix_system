@@ -1,0 +1,153 @@
+===============================================================================
+  GUITAR  //  CONTROLS QUICK REFERENCE
+  Castle Danger Music Company  //  Guitar Polish From The Deep
+===============================================================================
+
+Guitar is an insert effect for guitar. Put it on the guitar track RIGHT AFTER
+your amp sim. It polishes the amp's sound for the mix, and THE ORACLE tells
+you what to change in the amp sim itself before you polish.
+
+The plugin is laid out top to bottom:
+
+  THE DEPTHS   a live picture of the guitar: what comes in, what goes out,
+               and (in red, hanging from the top) what Guitar is cutting
+  THE ORACLE   advice for your amp sim, plus AUTO-SET
+  THE CHAIN    the polish, in the order the sound goes through it:
+               CLEANUP > RESONANCE > HARSHNESS > SCULPT > GLUE > IN / OUT
+
+Quick start: put Guitar after the amp sim, press AUTO-SET and play the part for
+about six seconds (with a few stops). Fix what the Oracle lights up in the
+amp sim, press START OVER, then fine-tune the chain by ear. Use HEAR REMOVED
+to check that Guitar only removes the nasty bits.
+
+Tip: hover over any knob or switch for a one-line reminder. Double-click a
+knob to reset it, or double-click the value under it to type a number
+(e.g. "100 Hz", "11 kHz", "-3 dB", "40%").
+
+Latency: Guitar delays the audio by 2048 samples (about 43 ms at 48 kHz;
+4096 at 88.2/96 kHz) and reports it to your DAW, which compensates
+automatically. You'll only notice it if you play live through it.
+
+
+-------------------------------------------------------------------------------
+THE ORACLE (advice for your amp sim)
+-------------------------------------------------------------------------------
+The Oracle listens to what comes IN from the amp sim (before any of Guitar's
+own controls) and lights a lamp for each check:
+
+  green   fine for a mix
+  amber   worth a look
+  red     fix this in the amp sim
+  dark    not heard enough yet
+
+  GAIN    Heavy saturation turns to mush in a dense mix. The SATURATION
+          gauge shows where the amp sits, from CLEAN to TOO MUCH.
+          Try: back the Gain off a notch or two.
+  SPACE   Red: reverb or delay tails after you stop playing. Try: turn the
+          amp sim's reverb / delay off and add space on a send instead.
+          (Play a few stops so it can hear the tails.) Amber: wide stereo,
+          which is fine for a double-tracked pair; for a single take, turn
+          stereo doublers / chorus off and double-track it instead.
+  LOWS    More low end than a mix needs. Guitar's LOW CUT handles this
+          (AUTO-SET sets it), and the lamp turns green once it does. For a
+          tighter sound at the source: lower Resonance / Depth, or pull the
+          cab mic back.
+  MUD     Heavy low mids (200-500 Hz). Guitar's MUD knob handles some of
+          this (AUTO-SET sets it). At the source: lower Mid or Bass, or try a
+          tighter cab or another mic.
+  HARSH   Harsh upper mids (2-5 kHz). Try: lower Presence / Treble, or move
+          the cab mic off-axis. Amber can also mean the opposite: too dull
+          to cut through.
+  FIZZ    Fizzy top end (8 kHz and up). Check the cab is on, then lower Gain
+          or Presence, or try a darker cab or mic.
+  LEVEL   Clipping going in, or very quiet. Try: set the amp sim's output so
+          peaks land around -12 to -6 dBFS.
+  NOISE   Hiss or hum between notes. Try: a noise gate before the amp's gain.
+
+The Oracle only hears the sound, so it can't know which knob caused it: each
+finding says what it heard and the usual fix. When one of Guitar's own
+stages is already set to take care of a finding (after AUTO-SET, say), that lamp
+drops a level and says which control is doing it: there is nothing more you
+need to change in the amp sim for it. Its memory is about the last
+few seconds of playing, so it follows your changes; press START OVER to
+start fresh after a big change.
+
+  AUTO-SET       Click it, then play the part for about six seconds. The
+                 button counts up (PLAYING... 45%) and then reads AUTO-SET
+                 DONE: Guitar has set LOW CUT, HIGH CUT, RESONANCE depth,
+                 HARSHNESS (amount and frequency) and SCULPT for your tone,
+                 and switched every stage on. Levels are left alone. The
+                 preset name shows "Auto-set". Click again while it counts
+                 to cancel.
+  START OVER     The Oracle forgets what it heard and listens fresh (use it
+                 after you change the amp sim).
+
+
+-------------------------------------------------------------------------------
+THE CHAIN
+-------------------------------------------------------------------------------
+Every stage has its own ON switch. A plate glows while its stage is on.
+
+CLEANUP
+  LOW (switch) + LOW CUT    24 dB/oct high-pass, 20-300 Hz (default 80 Hz).
+                            Clears rumble and mud. 80-120 Hz suits most
+                            guitars in a band mix.
+  HIGH (switch) + HIGH CUT  12 dB/oct low-pass, 3-20 kHz (default 12 kHz).
+                            Tames fizz and hiss.
+
+RESONANCE  (dynamic resonance suppressor)
+  Finds narrow peaks that ring out above the guitar's own overall shape and
+  ducks them only while they flare up, frame by frame. The red curve in THE
+  DEPTHS shows the cuts; the bar under the title shows the average cut.
+  DEPTH     How hard it ducks (0-100%).
+  SHARP     Low: catches broad, honky bumps. High: surgical, only narrow,
+            whistling peaks.
+  SPEED     How fast the cuts let go. Slow is smoother, fast keeps more of
+            the pick attack.
+
+HARSHNESS  (dynamic band, 2-6 kHz)
+  Clamps pick spikes and ice-pick frequencies only while they jump out, and
+  holds the band down a little if the amp is harsh all the time.
+  AMOUNT    How much (0-100%). The bar under the title shows the cut.
+  FREQ      Centre of the band (2-6 kHz). AUTO-SET puts it where your amp is
+            harshest. The yellow band in THE DEPTHS shows it.
+
+SCULPT  (four broad tone controls)
+  BODY      Weight and thump around 180 Hz (+/-6 dB).
+  MUD       Cuts the boxy area around 400 Hz (0 to -10 dB). Turn UP to
+            clean it.
+  BITE      Pick attack and cut-through around 2.2 kHz (+/-6 dB).
+  AIR       Sheen above 7.5 kHz (+/-6 dB).
+
+GLUE
+  GLUE      Gentle compression that follows the playing level (its threshold
+            rides a few dB above the part's own average), with a little
+            make-up gain. Evens out the part and makes it sit.
+
+IN / OUT
+  INPUT     Level into the chain (-24 to +24 dB). The Oracle always judges
+            the amp's own level.
+  MIX       Blend of the polished guitar with the untouched one.
+  OUTPUT    Level out (-24 to +24 dB).
+  HEAR REMOVED  Hear ONLY what RESONANCE and HARSHNESS take out. It should sound
+            like thin, whistly, fizzy junk; if you hear the guitar's body,
+            turn DEPTH or AMOUNT down.
+  Meters    IN and OUT peak levels.
+
+
+-------------------------------------------------------------------------------
+PRESETS
+-------------------------------------------------------------------------------
+  Factory presets: Default, Rhythm, Lead, Clean, Crunch, Doom / Fuzz,
+  Modern Metal, Gentle Touch. Presets never change INPUT or OUTPUT.
+  < >      Step through the presets.
+  SAVE     Save the current settings as your own preset.
+  OPEN     Open your presets folder (to back up or share .kraken files):
+             macOS:   ~/Library/Application Support/Castle Danger/Guitar/Presets
+             Windows: %APPDATA%\Castle Danger\Guitar\Presets
+  DELETE   Delete the selected user preset.
+
+  The UPDATE lamp on the Castle Danger plate lights up when a newer version
+  is on castledangermusic.com. Click it to open the download page.
+
+===============================================================================
