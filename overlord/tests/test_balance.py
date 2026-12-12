@@ -45,7 +45,7 @@ def test_balance_leaves_ambiguous_and_automated_faders_to_trim():
     moves = [{"track": "Rhythm GTR C 2", "fader_change_db": -4.0}, {"track": "Rhythm GTR L 2", "fader_change_db": -2.0},
              {"track": "15_Synth", "fader_change_db": -3.0}, {"track": "Nowhere Track", "fader_change_db": 2.0}]
     before = dict(s.faders)
-    out = m.apply_balance(moves, settle=0.15)
+    out = m.apply_balance(moves, settle=0.6)   # long enough for the automation to pull the fader back on a slow runner
     why = {sk["track"]: sk["why"] for sk in out["skipped"]}
     assert out["moved"] == []
     assert "matches 5 channels" in why["Rhythm GTR C 2"] and "won't stay" in why["15_Synth"] and "not on the control surface" in why["Nowhere Track"]

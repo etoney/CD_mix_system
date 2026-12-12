@@ -39,5 +39,5 @@ target_link_libraries(VocalsSnapshot PRIVATE juce::juce_audio_utils juce::juce_d
 juce_add_console_app(VocalsLinkHost PRODUCT_NAME "VocalsLinkHost")
 target_sources(VocalsLinkHost PRIVATE test/linkhost.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(VocalsLinkHost PRIVATE Source ${CDMS_SHARED})
-target_compile_definitions(VocalsLinkHost PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
+target_compile_definitions(VocalsLinkHost PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
 target_link_libraries(VocalsLinkHost PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)

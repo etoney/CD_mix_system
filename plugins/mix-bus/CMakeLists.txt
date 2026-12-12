@@ -39,5 +39,5 @@ target_link_libraries(MixBusSnapshot PRIVATE MixBusData juce::juce_audio_process
 juce_add_console_app(MixBusLinkHost PRODUCT_NAME "MixBusLinkHost")
 target_sources(MixBusLinkHost PRIVATE test/linkhost.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(MixBusLinkHost PRIVATE Source ${CDMS_SHARED})
-target_compile_definitions(MixBusLinkHost PRIVATE ${MIXBUS_DEFS} "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
+target_compile_definitions(MixBusLinkHost PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 ${MIXBUS_DEFS} "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
 target_link_libraries(MixBusLinkHost PRIVATE MixBusData juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)

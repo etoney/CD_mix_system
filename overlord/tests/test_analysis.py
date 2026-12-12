@@ -105,6 +105,7 @@ def test_export_finds_a_bounce_saved_elsewhere(tmp_path, monkeypatch):
     monkeypatch.setattr(export, "_search_roots", lambda: [tmp_path / "Documents"])
     monkeypatch.setattr(export.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     monkeypatch.setattr(export, "_session_name", lambda: "Some Session")
+    monkeypatch.setattr(export, "song_dir", lambda: None)   # no Studio Pro here (on a Mac it would ask it, with the patched subprocess)
     clicks = []
     monkeypatch.setattr(studio_app, "click_menu", lambda path: path)
     monkeypatch.setattr(studio_app, "key", lambda k: k)

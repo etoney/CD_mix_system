@@ -38,11 +38,12 @@ int run (const juce::String& hostName, Proc& proc, std::function<void (Proc&)> a
     proc.setPlayConfigDetails (2, 2, sr, block);
     proc.prepareToPlay (sr, block);
     juce::int64 pos = 0;
+    bool quit = false;
     std::unique_ptr<cdlink::Endpoint> host;
     host = std::make_unique<cdlink::Endpoint> ("testhost", [&] (const juce::var& m)
     {
         const auto type = m.getProperty ("type", "").toString();
-        if (type == "host-quit") { juce::MessageManager::getInstance()->stopDispatchLoop(); return; }
+        if (type == "host-quit") { quit = true; return; }
         if (type != "host-play") return;
         const auto who = m.getProperty ("who", "*").toString();
         if (who != "*" && who != hostName) return;
@@ -64,7 +65,10 @@ int run (const juce::String& hostName, Proc& proc, std::function<void (Proc&)> a
     });
     std::printf ("READY %s\n", hostName.toRawUTF8());
     std::fflush (stdout);
-    juce::MessageManager::getInstance()->runDispatchLoop();
+    // the message loop, run in slices (as the plugins' own snapshot tests do: it works the same on macOS,
+    // where a console app has no NSApplication run loop of its own)
+    while (! quit)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
     host.reset();
     return 0;
 }
