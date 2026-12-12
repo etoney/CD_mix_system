@@ -74,7 +74,7 @@ inline GenreProfile buildCustomProfile (const juce::String& name, const std::vec
 class SongFolders : private juce::Thread
 {
 public:
-    SongFolders() : juce::Thread ("The Master song profiles") { fm.registerBasicFormats(); }
+    SongFolders() : juce::Thread ("Mix Bus song profiles") { fm.registerBasicFormats(); }
     ~SongFolders() override { stopThread (8000); }
 
     static juce::File& rootOverride() { static juce::File f; return f; }   // tests
@@ -85,7 +85,7 @@ public:
        #if JUCE_MAC
         base = base.getChildFile ("Application Support");
        #endif
-        return base.getChildFile ("Castle Danger").getChildFile ("The Master").getChildFile ("Profiles").getChildFile ("My Profiles");
+        return base.getChildFile ("Castle Danger").getChildFile ("The Master").getChildFile ("Profiles").getChildFile ("My Profiles");   // shared with The Master, so your profiles work in both
     }
     static void ensureRoot()
     {
@@ -93,14 +93,14 @@ public:
         if (r.isDirectory()) return;
         r.createDirectory();
         r.getChildFile ("READ ME.txt").replaceWithText (
-            "THE MASTER - MY PROFILES\n\n"
+            "MIX BUS - MY PROFILES\n\n"
             "Each folder in here is one profile, named after the folder (\"My Band\", \"90s Grunge\", \"Album Sound\").\n"
             "Put finished, mixed songs that sound the way you want your mixes to sound into a folder.\n"
             "One song is enough; three or more make it more reliable.\n\n"
             "WAV, AIFF, FLAC, MP3 and OGG work everywhere (M4A / AAC too on a Mac).\n"
-            "The Master measures each song once, in the background, and keeps only the numbers in a hidden\n"
+            "Mix Bus measures each song once, in the background, and keeps only the numbers in a hidden\n"
             "file in the folder. Your audio is never copied or changed.\n\n"
-            "Pick the profile in The Master: REFERENCE GENRE > MY PROFILES.\n");
+            "Pick the profile in Mix Bus: REFERENCE GENRE > MY PROFILES.\n");
     }
 
     void setFactory (std::vector<GenreProfile> f) { const juce::ScopedLock sl (lock); factory = std::move (f); }

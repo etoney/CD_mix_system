@@ -606,7 +606,7 @@ void ChainView::rebuildTracks (const std::vector<mst::ChainPlan::TrackAdd>& adds
         if (r.track == "Guitar and bass tracks") continue;
         if (r.track.containsIgnoreCase ("bus")) continue;   // a bus carries tracks that have their own Servants
         r.plugs.push_back ({ "servant", "The Servant", 1, plugOrder ("servant") });
-        r.tip << (r.tip.isEmpty() ? "" : "\n") << "ADD The Servant: set its ROLE, so The Master knows what this track is and can balance it.";
+        r.tip << (r.tip.isEmpty() ? "" : "\n") << "ADD The Servant: set its ROLE, so Mix Bus knows what this track is and can balance it.";
     }
     for (auto& r : rows)
         std::stable_sort (r.plugs.begin(), r.plugs.end(), [] (const TrackChainList::Plug& a, const TrackChainList::Plug& b) { return a.order < b.order; });
@@ -619,7 +619,7 @@ void ChainView::rebuildTracks (const std::vector<mst::ChainPlan::TrackAdd>& adds
     // the standing instruction, last: The Servant on every track you want balanced
     rows.push_back ({ servants == 0 ? juce::String ("Your tracks") : juce::String ("Any other track"), "set its ROLE",
                       "Put The Servant on every track you want balanced and set its ROLE (Lead, Rhythm, Bass, Kick...). "
-                      "Then press RESET on The Master and play the song, so each one hears its track.",
+                      "Then press RESET on Mix Bus and play the song, so each one hears its track.",
                       { { "servant", "The Servant", servants == 0 && stage >= 1 ? 1 : 4, 2 } } });
     const int y = tracksView.getViewPositionY();
     trackList.setRows (std::move (rows), tracksView.getWidth() - 10);
@@ -657,7 +657,7 @@ void ChainView::paint (juce::Graphics& g)
         if (trackList.empty())
         {
             g.setColour (pal::paintDim); g.setFont (bodyFont (11.5f));
-            g.drawFittedText ("No Servants linked. Put The Servant on your tracks and set each one's ROLE: The Master then shares the tone, "
+            g.drawFittedText ("No Servants linked. Put The Servant on your tracks and set each one's ROLE: Mix Bus then shares the tone, "
                               "compression and level fixes out to the tracks that cause them.", rr.toNearestInt(), juce::Justification::topLeft, 6, 0.9f);
         }
     }
@@ -666,8 +666,8 @@ void ChainView::paint (juce::Graphics& g)
     if (! hasPlan)
     {
         g.setColour (pal::paintDim); g.setFont (bodyFont (12.5f));
-        g.drawFittedText ("Play your whole song with nothing on the master bus except The Master (last), then press PRESCRIBE. "
-                          "The Master will tell you which Castle Danger plugins to add, and in what order.", r.toNearestInt(), juce::Justification::centredLeft, 5);
+        g.drawFittedText ("Play your whole song with nothing on the master bus except Mix Bus (last), then press PRESCRIBE. "
+                          "Mix Bus will tell you which Castle Danger plugins to add, and in what order.", r.toNearestInt(), juce::Justification::centredLeft, 5);
         return;
     }
     g.setColour (pal::rustLight); g.setFont (tex::stencil (13.0f).withExtraKerningFactor (0.08f));
@@ -687,6 +687,7 @@ void ChainView::paint (juce::Graphics& g)
         row.removeFromLeft (8);
         juce::Colour col; juce::String txt;
         if (isMaster) { col = juce::Colour (0xff9aa86a); txt = "YOU ARE HERE (LAST)"; }
+        else if (MasterProcessor::isInternal (s->peerId)) { col = juce::Colour (0xff9aa86a); txt = s->rebel ? "REBEL: HANDS OFF" : (stage >= 2 ? "BUILT IN: SET" : "BUILT IN"); }
         else if (! s->linked) { col = pal::signalHot; txt = "NOT FOUND: ADD IT"; }
         else if (s->position < 0) { col = pal::hazard; txt = orderKnown ? "LINKED, NOT IN CHAIN?" : "LINKED: PLAY TO CHECK"; }
         else if (! s->orderOk) { col = pal::signalHot; txt = "LINKED: WRONG SPOT"; }
@@ -1223,7 +1224,7 @@ MasterEditor::MasterEditor (MasterProcessor& p) : AudioProcessorEditor (&p), pro
     addAndMakeVisible (lamp);
     lamp.setInterceptsMouseClicks (false, false);
 
-    listenButton.setTooltip ("While LISTEN is on, The Master analyses everything that plays through it. Turn it off to freeze the report (you can automate it to analyse just one section).");
+    listenButton.setTooltip ("While LISTEN is on, Mix Bus analyses everything that plays through it. Turn it off to freeze the report (you can automate it to analyse just one section).");
     addAndMakeVisible (listenButton);
     listenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "listen", listenButton);
     resetButton.setTooltip ("Start again: forget everything heard so far. With a prescription in place it asks whether to start over from scratch "
@@ -1234,7 +1235,7 @@ MasterEditor::MasterEditor (MasterProcessor& p) : AudioProcessorEditor (&p), pro
         juce::Component::SafePointer<MasterEditor> safe (this);
         dialog = std::make_unique<MasterDialog> ("RESET",
             "START OVER: every Mix System plugin goes back to neutral and the prescription is cleared, so you begin again at LISTEN.\n\n"
-            "MEASURE AGAIN: your settings stay; The Master just forgets what it heard, so the next play-through scores the result (and REFINE works from it).",
+            "MEASURE AGAIN: your settings stay; Mix Bus just forgets what it heard, so the next play-through scores the result (and REFINE works from it).",
             juce::StringArray { "START OVER", "MEASURE AGAIN", "CANCEL" }, [safe] (int i)
             {
                 juce::MessageManager::callAsync ([safe, i]
@@ -1268,7 +1269,7 @@ MasterEditor::MasterEditor (MasterProcessor& p) : AudioProcessorEditor (&p), pro
     addAndMakeVisible (soundsLike);
     soundsLike.setInterceptsMouseClicks (false, false);
 
-    stepBar.setTooltip ("The way through: listen to your song, read the report, then The Master prescribes your plugins, sets them and fine-tunes. "
+    stepBar.setTooltip ("The way through: listen to your song, read the report, then Mix Bus prescribes your plugins, sets them and fine-tunes. "
                         "Click any step you've reached to look at it again.");
     stepBar.onPick = [this] (int i)
     {
@@ -1292,7 +1293,7 @@ MasterEditor::MasterEditor (MasterProcessor& p) : AudioProcessorEditor (&p), pro
 
     // ---- FIX IT page
     autoFixButton.setName ("autofix");
-    autoFixButton.setTooltip ("Sets every fix below from what The Master heard, aiming at the genre. Play the whole song first. Press it again after another play-through to fine-tune the loudness.");
+    autoFixButton.setTooltip ("Sets every fix below from what Mix Bus heard, aiming at the genre. Play the whole song first. Press it again after another play-through to fine-tune the loudness.");
     autoFixButton.onClick = [this] { if (proc.isPluginMode()) runChainButton(); else runAutoFix(); };
     fixOnButton.setTooltip ("Turns all the fixes on or off. Flip it to compare with your original mix.");
     fixOnAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, "fixOn", fixOnButton);
@@ -1356,7 +1357,7 @@ MasterEditor::MasterEditor (MasterProcessor& p) : AudioProcessorEditor (&p), pro
     for (auto& sct : sections) { fixComps.push_back (&sct->on); fixComps.push_back (&sct->autoBtn); fixComps.push_back (&sct->why); }
 
     // ---- MY PLUGINS first; The Master's own built-in fixes are the alternative
-    builtInButton.setTooltip ("No Castle Danger plugins on the bus? The Master can fix the mix itself with its own built-in EQ, dynamics, stereo, hum and loudness tools.");
+    builtInButton.setTooltip ("No Castle Danger plugins on the bus? Mix Bus can fix the mix itself with its own built-in EQ, dynamics, stereo, hum and loudness tools.");
     builtInButton.onClick = [this]
     {
         proc.setPluginMode (! proc.isPluginMode());
@@ -1364,7 +1365,7 @@ MasterEditor::MasterEditor (MasterProcessor& p) : AudioProcessorEditor (&p), pro
     };
     addChildComponent (builtInButton);
     nextButton.setName ("autofix");   // the hot, glowing style: the way forward
-    nextButton.setTooltip ("Go to the fix: The Master prescribes your Castle Danger plugins right away, then sets them for you.");
+    nextButton.setTooltip ("Go to the fix: Mix Bus prescribes your Castle Danger plugins right away, then sets them for you.");
     nextButton.onClick = [this] { runNextButton(); };
     addAndMakeVisible (nextButton);
     stepList.setInterceptsMouseClicks (false, false);
@@ -1465,7 +1466,7 @@ void MasterEditor::updateVisibility()
     newRxButton.setVisible (page == 1 && chainMode && proc.getChainStage() >= 1);
     lastOutdated = proc.chainOutdated();
     updateSteps();
-    nextButton.setTooltip (page == 0 ? juce::String ("The next step. After you've played the song: PRESCRIBE, where The Master writes the prescription for your Castle Danger plugins.")
+    nextButton.setTooltip (page == 0 ? juce::String ("The next step. After you've played the song: PRESCRIBE, where Mix Bus writes the prescription for your Castle Danger plugins.")
                          : lastOutdated ? "You've added or removed plugins on your tracks since the prescription. UPDATE plans them in from the same analysis"
                                              + juce::String (proc.getChainStage() >= 2 ? " and sends the new settings." : ".")
                                            : juce::String ("Does the next step: PRESCRIBE, then APPLY, then REFINE."));
@@ -1486,7 +1487,7 @@ void MasterEditor::startOverNow()
     reportAfter = false; reportSel.setIndex (0);
     changeLog.setEntries (proc.getLog(), logViewport.getWidth() - 12, "Nothing changed yet.");
     setPage (0);
-    showMessage ("STARTING OVER", "Every Mix System plugin is back to neutral and the prescription is cleared, so The Master hears your mix as it really is. "
+    showMessage ("STARTING OVER", "Every Mix System plugin is back to neutral and the prescription is cleared, so Mix Bus hears your mix as it really is. "
                                   "Play the song from the top (the whole song is best), then press PRESCRIBE.");
 }
 
@@ -1730,8 +1731,8 @@ void MasterEditor::updateReport()
         if (servants == 0)
         {
             su.title = "PUT THE SERVANT ON EVERY TRACK";
-            su.body = "Before you play the song: The Master on the master bus (last), The Servant on every track (each sets its ROLE from the track name: check them). "
-                      "The Servants listen along with The Master, so one play-through is enough for the whole prescription.";
+            su.body = "Before you play the song: Mix Bus on the master bus (last), The Servant on every track (each sets its ROLE from the track name: check them). "
+                      "The Servants listen along with Mix Bus, so one play-through is enough for the whole prescription.";
             su.plugin = "THE SERVANT"; su.tip = "Insert it on each track and check its ROLE (it reads the track name), then press RESET here and play the song from the top.";
         }
         else
@@ -1748,7 +1749,7 @@ void MasterEditor::updateReport()
         fixInfo.after = post.valid && proc.isFixOn() ? mst::advise (post, gp, proc.headroomMode()).score : -1;
         const auto& plan = proc.getPlan();
         fixInfo.cantFix = plan.valid ? plan.cantFix : juce::StringArray();
-        if (! plan.valid) fixInfo.setFrom = pre.valid ? "Press AUTO FIX to correct what The Master heard." : "Play the whole song, then press AUTO FIX.";
+        if (! plan.valid) fixInfo.setFrom = pre.valid ? "Press AUTO FIX to correct what Mix Bus heard." : "Play the whole song, then press AUTO FIX.";
         else fixInfo.setFrom = "Set from " + mmss (plan.seconds) + " of your mix, aiming at " + plan.genreName.toUpperCase() + "."
                              + (post.valid && proc.isFixOn() ? juce::String() : juce::String ("  Play it again to score the result."));
         fixInfo.repaint();
@@ -1896,7 +1897,7 @@ void MasterEditor::timerCallback()
             {
                 lastLinkVersion = proc.linkVersion.load();
                 changeLog.setEntries (proc.getLog(), logViewport.getWidth() - 12,
-                                      "Nothing changed yet. Every setting The Master sends to your plugins is listed here, with the reason.");
+                                      "Nothing changed yet. Every setting Mix Bus sends to your plugins is listed here, with the reason.");
             }
             const int stage = proc.getChainStage();
             bool allLinked = ! chainView.steps.empty(), inOrder = true;
@@ -1906,20 +1907,20 @@ void MasterEditor::timerCallback()
             const auto heard = proc.getDisplayFeatures (fromSaved);
             const auto t = mmss (heard.seconds);
             juce::StringArray d;
-            d.add ("The Servant on every track (check each ROLE), The Master last on the master bus. Then RESET and play your song from the top ("
+            d.add ("The Servant on every track (check each ROLE), Mix Bus last on the master bus. Then RESET and play your song from the top ("
                    + t + " heard so far). The whole song is best.");
-            d.add (t + " heard. Press PRESCRIBE (top right) and The Master picks your plugins and every setting.");
+            d.add (t + " heard. Press PRESCRIBE (top right) and Mix Bus picks your plugins and every setting.");
             d.add ("Put the plugins where the lists show: the master bus in that order, and the tracks under YOUR TRACKS. "
                    + juce::String (linked) + " of " + juce::String ((int) chainView.steps.size()) + " bus plugins linked"
                    + (allLinked ? (chainView.orderKnown ? (inOrder ? ", in order." : ". ORDER WRONG: move them to match.") : ". Play a few seconds to check the order.") : juce::String (".")));
-            d.add ("Everything is in place. Press APPLY (top right): The Master sets every knob and logs the reason below.");
+            d.add ("Everything is in place. Press APPLY (top right): Mix Bus sets every knob and logs the reason below.");
             d.add ("Done: every change is in the log. Play the song through again, then press REFINE (top right) to fine-tune from what came out. "
                    "Big changes to the mix? START OVER.");
             stepList.details = d;
             stepList.current = stage == 0 ? (heard.seconds >= 20.0 ? 1 : 0) : stage == 1 ? (allLinked ? 3 : 2) : 4;
             const bool outdated = proc.chainOutdated();
             if (outdated) { d.set (stepList.current, "Plugins added or removed on your tracks, or one has now heard the song: press UPDATE (top right). "
-                                                    "The Master plans them in from the same analysis."); stepList.details = d; }
+                                                    "Mix Bus plans them in from the same analysis."); stepList.details = d; }
             if (outdated != lastOutdated || nextButton.getButtonText() != chainButtonText()) updateVisibility();
             stepList.repaint();
             updateVisibility();
@@ -2030,7 +2031,7 @@ juce::String MasterEditor::diagnosticsText() const
           << " LU, width " << juce::String (cp.before.width, 1) << " dB\n  " << json (cp.before.toVar()) << "\n\nMASTER BUS\n";
         int i = 1;
         for (auto& st : cp.steps) s << "  " << i++ << " " << st.name << ": " << st.role << "\n     " << fmtMap (st.params) << "\n";
-        s << "  " << i << " The Master (last): tone EQ " << (cp.masterEq ? "on" : "off") << " + safety limiter\n\nPLANNED CHANGES\n";
+        s << "  " << i << " Mix Bus (last): tone EQ " << (cp.masterEq ? "on" : "off") << " + safety limiter\n\nPLANNED CHANGES\n";
         for (auto& c : cp.changes) s << "  [" << mst::plugDisplayName (c.plugin) << "] " << c.label << " -> " << juce::String (c.to, 2) << " " << c.unit << "   " << c.why << "\n";
         s << "\nTRACK PLANS\n";
         for (auto& t : cp.tracks)
@@ -2069,7 +2070,7 @@ juce::String MasterEditor::diagnosticsText() const
 
 void MasterEditor::exportDiagnostics()
 {
-    const auto name = "The Master diagnostics " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M") + ".txt";
+    const auto name = "Mix Bus diagnostics " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M") + ".txt";
     chooser = std::make_unique<juce::FileChooser> ("Export diagnostics", juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (name), "*.txt");
     juce::Component::SafePointer<MasterEditor> safe (this);
     const auto text = diagnosticsText();
@@ -2135,7 +2136,7 @@ void MasterEditor::showMyProfilesMenu()
 void MasterEditor::promptNewSongProfile()
 {
     nameDialog = std::make_unique<juce::AlertWindow> ("NEW PROFILE FROM SONGS",
-        "Name it anything (\"My Band\", \"90s Grunge\", \"Album Sound\"). The Master makes a folder with that name and opens it: "
+        "Name it anything (\"My Band\", \"90s Grunge\", \"Album Sound\"). Mix Bus makes a folder with that name and opens it: "
         "drop in finished songs that sound the way you want your mix to sound. One is enough; three or more is better.",
         juce::MessageBoxIconType::NoIcon, this);
     nameDialog->addTextEditor ("name", "", "Profile name");
@@ -2159,7 +2160,7 @@ void MasterEditor::promptNewSongProfile()
                                   #if JUCE_MAC
                                   ", M4A"
                                   #endif
-                                  "). The Master measures them in the background; then pick it under REFERENCE GENRE > MY PROFILES.");
+                                  "). Mix Bus measures them in the background; then pick it under REFERENCE GENRE > MY PROFILES.");
             }
             else self.showMessage ("COULDN'T MAKE IT", "That name can't be used as a folder name. Try another.");
         }
@@ -2207,13 +2208,13 @@ void MasterEditor::showProfilesMenu()
             auto& lib = self.proc.getLibrary();
             if (r == 1)
             {
-                self.chooser = std::make_unique<juce::FileChooser> ("Import a The Master profile pack", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.json");
+                self.chooser = std::make_unique<juce::FileChooser> ("Import a Mix Bus profile pack", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.json");
                 self.chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
                 {
                     if (safe == nullptr || fc.getResult() == juce::File()) return;
                     const auto err = safe->proc.getLibrary().importPack (fc.getResult());
                     if (err.isNotEmpty()) safe->showMessage ("IMPORT FAILED", "That file couldn't be used: " + err + ".");
-                    else safe->showMessage ("PROFILES UPDATED", "Now using " + safe->proc.getLibrary().describe() + ". Every copy of The Master on this computer uses it.");
+                    else safe->showMessage ("PROFILES UPDATED", "Now using " + safe->proc.getLibrary().describe() + ". Every copy of Mix Bus on this computer uses it.");
                 });
             }
             else if (r == 2)

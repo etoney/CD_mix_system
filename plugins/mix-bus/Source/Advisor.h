@@ -26,8 +26,8 @@ struct Report
 
 namespace plug
 {
-inline const char* dominatrix = "DOMINATRIX";
-inline const char* chopShop   = "CUTTHROAT";
+inline const char* dominatrix = "GLUE";
+inline const char* chopShop   = "CLIPPER";
 inline const char* flatliner  = "FLATLINER";
 inline const char* buzzKill   = "DEAD AIR";
 }
@@ -123,7 +123,7 @@ inline Report advise (const Features& x, const GenreProfile& g, bool headroom = 
     if (! x.valid)
     {
         add (Sev::info, "LISTEN", "PLAY YOUR SONG",
-             "Put The Master last on your master channel and play the song. Best is the whole song, or at least 30 seconds of the loudest chorus. The report builds as it listens.");
+             "Put Mix Bus last on your master channel and play the song. Best is the whole song, or at least 30 seconds of the loudest chorus. The report builds as it listens.");
         return r;
     }
     r.ready = true;
@@ -150,7 +150,7 @@ inline Report advise (const Features& x, const GenreProfile& g, bool headroom = 
             add (sevFor (z), "LOUDNESS", "QUIETER THAN " + G.toUpperCase(),
                  "Integrated loudness is " + fmt1 (x.lufs) + " LUFS. " + G + " masters usually sit at " + rangeOf (st, 1, " LUFS")
                      + ", so you're about " + fmt1 (-d) + " dB short. Get there with glue and clipping, not just a harder limiter.",
-                 plug::dominatrix, "Set CEILING to -1 dB and push OUTPUT into the clipper about " + fmt1 (-d) + " dB. For more, put Cutthroat in MASTER mode before it.", std::abs (z));
+                 plug::dominatrix, "Set CEILING to -1 dB and push OUTPUT into it about " + fmt1 (-d) + " dB. For more, bring in the CLIPPER in MASTER mode.", std::abs (z));
         else if (z >= 1.5f)
             add (sevFor (z), "LOUDNESS", "LOUDER THAN " + G.toUpperCase(),
                  "Integrated loudness is " + fmt1 (x.lufs) + " LUFS, hotter than " + G + " usually goes (" + rangeOf (st, 1, " LUFS")
@@ -167,7 +167,7 @@ inline Report advise (const Features& x, const GenreProfile& g, bool headroom = 
         {
             penalty += 3.0f;
             add (Sev::check, "PEAKS", "PEAKS OVER THE -6 dB HEADROOM",
-                 "Peaks reach " + signedDb (x.truePeak) + "TP. For a separate mastering step, leave 6 dB: The Master's prescription brings them under -6 dB.",
+                 "Peaks reach " + signedDb (x.truePeak) + "TP. For a separate mastering step, leave 6 dB: Mix Bus's prescription brings them under -6 dB.",
                  plug::dominatrix, "Set CEILING to -6 dB.", 1.0f);
         }
         else add (Sev::good, "PEAKS", "HEADROOM KEPT", "True peak " + signedDb (x.truePeak) + "TP: 6 dB or more of room for mastering.");
@@ -186,8 +186,8 @@ inline Report advise (const Features& x, const GenreProfile& g, bool headroom = 
     {
         penalty += juce::jmin (15.0f, 3.0f + (float) x.clipEvents * 0.2f);
         add (x.clipEvents >= 20 ? Sev::fix : Sev::check, "PEAKS", "DIGITAL CLIPPING",
-             juce::String (x.clipEvents) + " spots where the waveform flat-tops at full scale. That's hard digital clipping before The Master, usually a mix bus or limiter running into 0 dBFS. Pull the master fader down 1-2 dB.",
-             plug::chopShop, "If you want the clipping, do it on purpose: Cutthroat in MASTER mode with SOFT clipping sounds far cleaner.", (float) x.clipEvents);
+             juce::String (x.clipEvents) + " spots where the waveform flat-tops at full scale. That's hard digital clipping before Mix Bus, usually a mix bus or limiter running into 0 dBFS. Pull the master fader down 1-2 dB.",
+             plug::chopShop, "If you want the clipping, do it on purpose: the CLIPPER in MASTER mode with SOFT clipping sounds far cleaner.", (float) x.clipEvents);
     }
 
     // ---- dynamics (PLR)
@@ -204,7 +204,7 @@ inline Report advise (const Features& x, const GenreProfile& g, bool headroom = 
             add (sevFor (z), "DYNAMICS", "PEAKS STICKING OUT",
                  "Peaks jump " + fmt1 (x.plr) + " dB over the average level, more than " + G + " usually allows (" + rangeOf (st, 1, " dB")
                      + "). Usually it's the kick and snare spiking, which stops the mix getting loud.",
-                 plug::chopShop, "MASTER mode shaves 2-3 dB off the drum peaks without sounding squashed. Then Dominatrix DISCIPLINE at 30-50 % glues the rest.", std::abs (z));
+                 plug::chopShop, "MASTER mode shaves 2-3 dB off the drum peaks without sounding squashed. Then the GLUE's DISCIPLINE at 30-50 % glues the rest.", std::abs (z));
         else
             add (Sev::good, "DYNAMICS", "PUNCH IS RIGHT", fmt1 (x.plr) + " dB peak-to-loudness, typical for " + G + ".");
     }
@@ -218,7 +218,7 @@ inline Report advise (const Features& x, const GenreProfile& g, bool headroom = 
             add (Sev::check, "DYNAMICS", "BIG LEVEL SWINGS",
                  "Loudness range is " + fmt1 (x.lra) + " LU (" + G + " is usually " + rangeOf (st, 1, " LU")
                      + "). Quiet sections may vanish in the car or on a phone. Ride the quiet parts up, or glue the whole thing more.",
-                 plug::flatliner, "If it's the vocal jumping around, Flatliner rides it level. For the whole mix, Dominatrix DISCIPLINE.", std::abs (z));
+                 plug::flatliner, "If it's the vocal jumping around, Flatliner rides it level. For the whole mix, the GLUE's DISCIPLINE.", std::abs (z));
         else if (z <= -2.0f)
             add (Sev::check, "DYNAMICS", "VERY FLAT ARRANGEMENT",
                  "Loudness range is only " + fmt1 (x.lra) + " LU, so every section hits at the same level. Let verses breathe a little so the choruses lift.",

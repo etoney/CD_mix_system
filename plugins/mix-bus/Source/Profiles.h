@@ -129,9 +129,9 @@ struct ProfilePack
         juce::var v;
         const auto res = juce::JSON::parse (json, v);
         if (res.failed()) { err = "not valid JSON (" + res.getErrorMessage() + ")"; return false; }
-        if (v.getProperty ("format", "").toString() != "the-master-profiles") { err = "not a The Master profile pack"; return false; }
+        if (v.getProperty ("format", "").toString() != "the-master-profiles") { err = "not a Mix Bus profile pack"; return false; }
         out.analyzerVersion = (int) v.getProperty ("analyzerVersion", kAnalyzerVersion);
-        if (out.analyzerVersion > kAnalyzerVersion) { err = "made for a newer version of The Master; update the plugin first"; return false; }
+        if (out.analyzerVersion > kAnalyzerVersion) { err = "made for a newer version of Mix Bus; update the plugin first"; return false; }
         out.packVersion = v.getProperty ("packVersion", "").toString();
         out.notes = v.getProperty ("notes", "").toString();
         const auto* arr = v.getProperty ("genres", {}).getArray();
@@ -247,7 +247,7 @@ public:
        #if JUCE_MAC
         base = base.getChildFile ("Application Support");
        #endif
-        return base.getChildFile ("Castle Danger").getChildFile ("The Master").getChildFile ("Profiles");
+        return base.getChildFile ("Castle Danger").getChildFile ("The Master").getChildFile ("Profiles");   // shared with The Master, so your profiles work in both
     }
     static juce::File getUserPackFile() { return getProfilesFolder().getChildFile ("profiles.json"); }
 
@@ -341,7 +341,7 @@ public:
     {
         ProfilePack p;
         p.packVersion = packVersion;
-        p.notes = "Exported from The Master.";
+        p.notes = "Exported from Mix Bus.";
         p.genres.assign (merged.begin(), merged.begin() + builtInCount);   // not your own song-folder profiles
         return dest.replaceWithText (p.toJson()) ? juce::String() : "couldn't write " + dest.getFullPathName();
     }

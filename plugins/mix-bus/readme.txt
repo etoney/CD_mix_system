@@ -1,16 +1,16 @@
 ===============================================================================
   INSTALLING AN UNSIGNED VST3 / AU PLUGIN BY HAND
-  (example plugin: The Master by Castle Danger)
+  (example plugin: Mix Bus by Castle Danger)
 ===============================================================================
 
 This guide covers installing plugin files by hand (no installer), including
-plugins that are not signed or notarized by Apple. Examples use The Master, but the
+plugins that are not signed or notarized by Apple. Examples use Mix Bus, but the
 steps work for any .vst3 or .component file.
 
-  - VST3 plugin file:  The Master.vst3       (macOS and Windows)
-  - AU plugin file:    The Master.component  (macOS only)
+  - VST3 plugin file:  Mix Bus.vst3       (macOS and Windows)
+  - AU plugin file:    Mix Bus.component  (macOS only)
 
-On macOS, The Master.vst3 and The Master.component look like single files, but they are
+On macOS, Mix Bus.vst3 and Mix Bus.component look like single files, but they are
 really folders ("bundles"). Always move the whole thing. Never open it and copy
 what's inside.
 
@@ -40,11 +40,11 @@ CONTENTS
 
   b. Unzip the download. Double-click the .zip. You should end up with a
      folder holding something like:
-         VST3/The Master.vst3
-         AU/The Master.component        (macOS build only)
+         VST3/Mix Bus.vst3
+         AU/Mix Bus.component        (macOS build only)
 
      If you've downloaded more than once, your browser may have named the newer
-     file "TheMaster-macOS (1).zip". Make sure you unzip the NEWEST one.
+     file "MixBus-macOS (1).zip". Make sure you unzip the NEWEST one.
 
   c. Don't install the plugin from a folder it can't run from, like a
      disk image or the inside of a zip. Copy it into the folders below.
@@ -129,11 +129,11 @@ and "Components" (capital C).
   Finder:
       1. Open ~/Library/Audio/Plug-Ins/VST3/ (create it first if needed,
          see section 3).
-      2. Drag The Master.vst3 from the unzipped download into the VST3 folder.
+      2. Drag Mix Bus.vst3 from the unzipped download into the VST3 folder.
          If asked about replacing an existing item, choose Replace.
 
   Terminal (replace the path with wherever you unzipped the download):
-      cp -R "$HOME/Downloads/TheMaster-macOS/VST3/The Master.vst3" ~/Library/Audio/Plug-Ins/VST3/
+      cp -R "$HOME/Downloads/MixBus-macOS/VST3/Mix Bus.vst3" ~/Library/Audio/Plug-Ins/VST3/
 
   Then do section 6 (unblock).
 
@@ -147,10 +147,10 @@ VST3. If you're not sure which yours uses, install both.
   Finder:
       1. Open ~/Library/Audio/Plug-Ins/Components/ (create it first if
          needed, see section 3).
-      2. Drag The Master.component into the Components folder.
+      2. Drag Mix Bus.component into the Components folder.
 
   Terminal:
-      cp -R "$HOME/Downloads/TheMaster-macOS/AU/The Master.component" ~/Library/Audio/Plug-Ins/Components/
+      cp -R "$HOME/Downloads/MixBus-macOS/AU/Mix Bus.component" ~/Library/Audio/Plug-Ins/Components/
 
   IMPORTANT: .component files must sit DIRECTLY inside the Components folder.
   macOS does not look in subfolders for AU plugins (see section 7).
@@ -169,7 +169,7 @@ message. The fix is to remove the quarantine flag.
   1. Open Terminal.
   2. Paste this and press Return (it's one line):
 
-     xattr -dr com.apple.quarantine "$HOME/Library/Audio/Plug-Ins/VST3/The Master.vst3" "$HOME/Library/Audio/Plug-Ins/Components/The Master.component"
+     xattr -dr com.apple.quarantine "$HOME/Library/Audio/Plug-Ins/VST3/Mix Bus.vst3" "$HOME/Library/Audio/Plug-Ins/Components/Mix Bus.component"
 
      - No output means it worked.
      - If you only installed one format, leave the other path out.
@@ -180,17 +180,17 @@ message. The fix is to remove the quarantine flag.
        window to paste its exact path.
 
   3. To check it worked:
-         xattr "$HOME/Library/Audio/Plug-Ins/VST3/The Master.vst3"
+         xattr "$HOME/Library/Audio/Plug-Ins/VST3/Mix Bus.vst3"
      If "com.apple.quarantine" isn't listed, the plugin is unblocked.
 
   If macOS still blocks it:
      - Open System Settings > Privacy & Security, scroll down, and if a
-       message about The Master appears, click "Open Anyway" / "Allow Anyway".
+       message about Mix Bus appears, click "Open Anyway" / "Allow Anyway".
      - On Apple Silicon Macs, a plugin with no signature at all can be
        refused. You can apply a free "ad-hoc" signature yourself:
 
-       codesign --force --deep -s - "$HOME/Library/Audio/Plug-Ins/VST3/The Master.vst3"
-       codesign --force --deep -s - "$HOME/Library/Audio/Plug-Ins/Components/The Master.component"
+       codesign --force --deep -s - "$HOME/Library/Audio/Plug-Ins/VST3/Mix Bus.vst3"
+       codesign --force --deep -s - "$HOME/Library/Audio/Plug-Ins/Components/Mix Bus.component"
 
   Repeat this section EVERY time you install a newly downloaded version.
 
@@ -200,26 +200,26 @@ message. The fix is to remove the quarantine flag.
 -------------------------------------------------------------------------------
 You can put VST3 plugins in subfolders, for example by company:
 
-      ~/Library/Audio/Plug-Ins/VST3/Castle Danger/The Master.vst3      (macOS)
-      C:\Program Files\Common Files\VST3\Castle Danger\The Master.vst3  (Windows)
+      ~/Library/Audio/Plug-Ins/VST3/Castle Danger/Mix Bus.vst3      (macOS)
+      C:\Program Files\Common Files\VST3\Castle Danger\Mix Bus.vst3  (Windows)
 
   - VST3: subfolders are fine. DAWs search the VST3 folder AND every
     folder inside it.
   - AU (.component): subfolders DON'T work. macOS only loads AUs placed
     directly in the Components folder:
-        CORRECT:  "$HOME/Library/Audio/Plug-Ins/Components/The Master.component"
-        WRONG:    ~/Library/Audio/Plug-Ins/Components/Castle Danger/The Master.component
+        CORRECT:  "$HOME/Library/Audio/Plug-Ins/Components/Mix Bus.component"
+        WRONG:    ~/Library/Audio/Plug-Ins/Components/Castle Danger/Mix Bus.component
 
   To create a subfolder and install into it (macOS Terminal):
 
       mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3/Castle Danger"
-      cp -R "$HOME/Downloads/TheMaster-macOS/VST3/The Master.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/Castle Danger/"
-      xattr -dr com.apple.quarantine "$HOME/Library/Audio/Plug-Ins/VST3/Castle Danger/The Master.vst3"
+      cp -R "$HOME/Downloads/MixBus-macOS/VST3/Mix Bus.vst3" "$HOME/Library/Audio/Plug-Ins/VST3/Castle Danger/"
+      xattr -dr com.apple.quarantine "$HOME/Library/Audio/Plug-Ins/VST3/Castle Danger/Mix Bus.vst3"
 
   Keep the quotes when a folder name has spaces in it.
 
   In Finder: open the VST3 folder, right-click > New Folder, name it (e.g.
-  "Castle Danger"), and drag The Master.vst3 into it.
+  "Castle Danger"), and drag Mix Bus.vst3 into it.
 
   Don't put a plugin inside ANOTHER plugin's bundle, and don't nest the
   plugin inside a folder that also ends in ".vst3".
@@ -232,7 +232,7 @@ You can put VST3 plugins in subfolders, for example by company:
 -------------------------------------------------------------------------------
 8. WINDOWS: INSTALLING THE VST3
 -------------------------------------------------------------------------------
-Windows has no AU format. Use The Master.vst3.
+Windows has no AU format. Use Mix Bus.vst3.
 
   Standard location:
       C:\Program Files\Common Files\VST3\
@@ -247,12 +247,12 @@ Windows has no AU format. Use The Master.vst3.
          mkdir "C:\Program Files\Common Files\VST3"
 
   Install:
-      1. Copy The Master.vst3 from the unzipped download into
+      1. Copy Mix Bus.vst3 from the unzipped download into
          C:\Program Files\Common Files\VST3\
          (or into a subfolder such as ...\VST3\Castle Danger\)
       2. Approve the administrator prompt.
 
-  Note: The Master.vst3 may be a single file or a folder on Windows. Either way,
+  Note: Mix Bus.vst3 may be a single file or a folder on Windows. Either way,
   copy it as-is.
 
   Unsigned plugins on Windows:
@@ -266,8 +266,8 @@ Windows has no AU format. Use The Master.vst3.
   1. Start your DAW after installing. Most DAWs scan for new plugins when
      they start.
   2. Open your DAW's effects browser. Look under "Castle Danger" or
-     search for "The Master".
-  3. Drag The Master onto a track, bus or your master (it is an insert
+     search for "Mix Bus".
+  3. Drag Mix Bus onto a track, bus or your master (it is an insert
      effect, like an EQ or compressor). On the master, put it last.
 
   If it doesn't appear:
@@ -275,7 +275,7 @@ Windows has no AU format. Use The Master.vst3.
         "Plug-in Locations", "VST Plug-ins" or "Rescan").
      b. Make sure the standard VST3 folder is included (and, on a Mac,
         that Audio Units are turned on). If not, add it and apply.
-     c. If The Master ever crashed or failed to load, your DAW may have
+     c. If Mix Bus ever crashed or failed to load, your DAW may have
         blocked or disabled it. Look for a blocklist or "disabled plug-ins"
         list on the same page and clear it.
      d. Rescan, or quit and restart your DAW.
@@ -298,22 +298,22 @@ unless you clear things out:
   4. Install the new files (sections 4 and 5, or 8).
   5. macOS: unblock again (section 6).
   6. Check which version is installed (macOS):
-        defaults read "$HOME/Library/Audio/Plug-Ins/VST3/The Master.vst3/Contents/Info.plist" CFBundleShortVersionString
+        defaults read "$HOME/Library/Audio/Plug-Ins/VST3/Mix Bus.vst3/Contents/Info.plist" CFBundleShortVersionString
   7. Start your DAW and load the plugin on a NEW track. Existing songs may
      have saved the old preset list and window size.
-     The Master shows its version (e.g. "V1.0.0") under the logo.
+     Mix Bus shows its version (e.g. "V1.0.0") under the logo.
 
 
 -------------------------------------------------------------------------------
 11. UNINSTALLING
 -------------------------------------------------------------------------------
   macOS (Terminal):
-      rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/The Master.vst3"
-      rm -rf "$HOME/Library/Audio/Plug-Ins/Components/The Master.component"
+      rm -rf "$HOME/Library/Audio/Plug-Ins/VST3/Mix Bus.vst3"
+      rm -rf "$HOME/Library/Audio/Plug-Ins/Components/Mix Bus.component"
       (If you used a subfolder, remove it from there instead.)
 
   Windows:
-      Delete C:\Program Files\Common Files\VST3\The Master.vst3
+      Delete C:\Program Files\Common Files\VST3\Mix Bus.vst3
       (approve the administrator prompt).
 
 
@@ -322,15 +322,15 @@ unless you clear things out:
 -------------------------------------------------------------------------------
   Plugin doesn't show up at all
     - Check the folder name: exactly "VST3" or "Components".
-    - Check the file is The Master.vst3 itself, not a folder CONTAINING it
-      (e.g. not VST3/VST3/The Master.vst3 left over from the zip). A subfolder
+    - Check the file is Mix Bus.vst3 itself, not a folder CONTAINING it
+      (e.g. not VST3/VST3/Mix Bus.vst3 left over from the zip). A subfolder
       is fine for VST3 (section 7), but the .vst3 must sit inside it
       unchanged.
     - AU in a subfolder of Components? Move it directly into Components.
     - macOS: run the quarantine command (section 6).
     - Restart the DAW, or rescan/reset the blocklist (section 9).
 
-  "The Master is damaged and can't be opened" / "developer cannot be verified"
+  "Mix Bus is damaged and can't be opened" / "developer cannot be verified"
     - This is Gatekeeper blocking an unsigned plugin. Run the commands in
       section 6 (xattr, then codesign if needed).
 

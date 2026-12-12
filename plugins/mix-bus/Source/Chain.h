@@ -179,17 +179,26 @@ struct ChainPlan
     }
 };
 
+// a Cutthroat or Dominatrix that sits on a track is the real plugin, not one of Mix Bus's stages
+inline juce::String plugDisplayName (const juce::String& kind);
+inline juce::String trackPlugName (const juce::String& kind)
+{
+    if (kind == "chopshop") return "Cutthroat";
+    if (kind == "dominatrix") return "Dominatrix";
+    return plugDisplayName (kind);
+}
+
 inline juce::String plugDisplayName (const juce::String& kind)
 {
     if (kind == "freak") return "The Freak";
-    if (kind == "chopshop") return "Cutthroat";
-    if (kind == "dominatrix") return "Dominatrix";
+    if (kind == "chopshop") return "Clipper";      // Mix Bus's own stages on the master bus
+    if (kind == "dominatrix") return "Glue";
     if (kind == "servant") return "The Servant";
     if (kind == "buzzkill") return "Dead Air";
     if (kind == "flatliner") return "Flatliner";
     if (kind == "lowblow") return "Low Blow";
     if (kind == "afterlife") return "Afterlife";
-    if (kind == "master") return "The Master";
+    if (kind == "master") return "Mix Bus";
     return kind;
 }
 
@@ -247,7 +256,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
     else if (gain > 4.0f && ! squashed && ! headroom) shave = 2.0f;   // (shaving for loudness is the mastering step's job)
     if (shave > 0.0f)
     {
-        ChainStep s { "chopshop", "Cutthroat", "Shaves the drum peaks that stick out, so Dominatrix can make the mix louder without squashing it." };
+        ChainStep s { "chopshop", "Clipper", "Shaves the drum peaks that stick out, so the Glue can make the mix louder without squashing it." };
         const float ceiling = juce::jlimit (-24.0f, 0.0f, std::round ((in.samplePeak - shave) * 10.0f) / 10.0f);
         s.params = { { "mode", 0.0f }, { "shape", 1.0f }, { "inputDb", 0.0f }, { "ceilingDb", ceiling }, { "color", 0.0f },
                      { "mix", 100.0f }, { "outputDb", 0.0f }, { "oversample", 2.0f }, { "gainMatch", 0.0f }, { "scraps", 0.0f } };
@@ -255,17 +264,17 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
         const juce::String why = zPlr > 0.8f
             ? "Your peaks sit " + juce::String (in.plr, 1) + " dB over the average level; " + G + " is usually " + juce::String (g.stat (fPlr).mean, 1)
               + ". The ceiling goes " + juce::String (shave, 1) + " dB under your loudest peak (" + juce::String (in.samplePeak, 1) + " dBFS), so only the spikes get shaved."
-            : "You need " + juce::String (gain, 1) + " dB more loudness. Shaving " + juce::String (shave, 1) + " dB off the loudest peaks first lets Dominatrix get there more cleanly.";
+            : "You need " + juce::String (gain, 1) + " dB more loudness. Shaving " + juce::String (shave, 1) + " dB off the loudest peaks first lets the Glue get there more cleanly.";
         change ("chopshop", "mode", "MODE", 0.0f, "MASTER", "Transparent mode for the master bus.");
         change ("chopshop", "shape", "SHAPE", 1.0f, "SOFT", "Soft knee rounds the peaks instead of cutting them flat: smoother on a full mix.");
         change ("chopshop", "ceilingDb", "CEILING", ceiling, "dB", why);
         change ("chopshop", "oversample", "OVERSAMPLING", 2.0f, "4x", "Stops clipping harmonics from folding back as harshness.");
-        change ("chopshop", "color", "COLOR", 0.0f, "%", "No extra saturation here; Dominatrix handles the colour.");
+        change ("chopshop", "color", "COLOR", 0.0f, "%", "No extra saturation here; the Glue handles the colour.");
     }
 
     // ---- DOMINATRIX: glue, tone colour, stereo, loudness into the -1 dB ceiling
     {
-        ChainStep s { "dominatrix", "Dominatrix", headroom ? juce::String ("Glues the mix, adds colour, fixes the stereo picture, and holds the peaks at -6 dB so the mastering step has room.")
+        ChainStep s { "dominatrix", "Glue", headroom ? juce::String ("Glues the mix, adds colour, fixes the stereo picture, and holds the peaks at -6 dB so the mastering step has room.")
                                                      : "Glues the mix, adds colour, fixes the stereo picture, and brings it up to " + G + " loudness with a -1 dB ceiling." };
         // glue
         float discipline = 25.0f;
@@ -296,7 +305,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
         if (in.correlation < 0.3f && in.lowCorrelation >= 0.9f && width > 80.0f) { width = 80.0f; whyWidth = "Left and right fight each other (correlation " + juce::String (in.correlation, 2) + "); narrowing makes it safer in mono."; }
         const bool bassMono = in.lowCorrelation < 0.9f;
 
-        // loudness: OUTPUT drives Dominatrix's soft clipper into the -1 dB true-peak ceiling
+        // loudness: OUTPUT drives the Glue's soft clipper into the -1 dB true-peak ceiling
         float out = gain;
         const float peakAfter = in.truePeak - shave + gain;
         if (peakAfter > -1.0f) out += juce::jmin (4.0f, (peakAfter + 1.0f) * 0.3f);   // the clipper eats some of the gain
@@ -311,7 +320,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
             // never a boost here: DISCIPLINE, saturation and width all add level of their own, and any push
             // lands on the -6 dB ceiling as audible clipping on the drums. Only turn down if the peaks are over.
             out = juce::jlimit (-12.0f, 0.0f, std::round ((-6.3f - (in.truePeak - shave)) * 10.0f) / 10.0f);
-            whyOut = "OUTPUT set so your peaks (" + juce::String (in.truePeak, 1) + " dBTP" + (shave > 0.0f ? ", after Cutthroat" : "") + ") land just under -6 dB. "
+            whyOut = "OUTPUT set so your peaks (" + juce::String (in.truePeak, 1) + " dBTP" + (shave > 0.0f ? ", after the Clipper" : "") + ") land just under -6 dB. "
                      "Never turned up here: the -6 dB ceiling would clip the drums. Loudness is left for the mastering step, with 6 dB of headroom to work in.";
         }
 
@@ -327,7 +336,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
         change ("dominatrix", "bassMono", "BASS MONO", bassMono ? 1.0f : 0.0f, bassMono ? "ON" : "OFF",
                 bassMono ? "Below 120 Hz the channels differ (correlation " + juce::String (in.lowCorrelation, 2) + "). Kick and bass belong dead centre."
                          : "The low end is already centred.");
-        if (headroom) change ("dominatrix", "ceiling", "CEILING", 1.0f, "-6 dB", "Leaves 6 dB of headroom for a separate mastering step (OUTPUT TARGET is set to -6 dB on The Master).");
+        if (headroom) change ("dominatrix", "ceiling", "CEILING", 1.0f, "-6 dB", "Leaves 6 dB of headroom for a separate mastering step (OUTPUT TARGET is set to -6 dB on Mix Bus).");
         else          change ("dominatrix", "ceiling", "CEILING", 0.0f, "-1 dB", "-1 dB true peak is what Spotify, Apple Music and YouTube ask for.");
         change ("dominatrix", "outputDb", "OUTPUT", out, "dB", whyOut);
         change ("dominatrix", "match", "MATCH", 0.0f, "OFF", "MATCH must be off for the real loudness to come out.");
@@ -344,7 +353,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
         c.masterEq = fx.p.eqOn;
         const bool freak = c.step ("freak") != nullptr;
         if (fx.p.eqOn) change ("master", "eq", "TONE MATCH EQ", 1.0f, "ON", fx.whyEq + (freak ? juce::String (" (The Freak handles the ranges that jump around; this is the steady balance.)")
-                                                                                       : juce::String (" (None of your linked plugins does static EQ, so The Master does this part.)")));
+                                                                                       : juce::String (" (None of your linked plugins does static EQ, so Mix Bus does this part.)")));
         change ("master", "loud", "SAFETY LIMITER", mf.ceilingDb, headroom ? "-6 dBTP" : "-1 dBTP",
                 juce::String ("Catches any peak the EQ pushes over ") + (headroom ? "-6" : "-1") + " dBTP. With no gain it only acts on stray peaks.");
         c.cantFix = fx.cantFix;
@@ -358,7 +367,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
     }
     if (zLra > 1.5f)
         c.onTracks.add ("FLATLINER on the lead vocal if it's the part jumping in level.");
-    c.onTracks.add ("THE SERVANT on your tracks (each sets its ROLE from the track name: check them), and The Master shares the tone, compression and level fixes out to the tracks that cause them.");
+    c.onTracks.add ("THE SERVANT on your tracks (each sets its ROLE from the track name: check them), and Mix Bus shares the tone, compression and level fixes out to the tracks that cause them.");
     return c;
 }
 } // namespace mst

@@ -76,7 +76,7 @@ inline TrackPlan planBuzzKill (const HelperInfo& h, const Features& mix, const G
     }
     if (mix.humSeconds >= 1.0f)
         p.why.add ("The mix has " + juce::String (mix.humHz) + " Hz hum in its quiet parts (" + juce::String ((int) mix.humSeconds)
-                   + " s). Dead Air removes it here, at the source, so The Master doesn't have to notch the whole mix.");
+                   + " s). Dead Air removes it here, at the source, so Mix Bus doesn't have to notch the whole mix.");
     if (learned && playDb > -100.0)
         p.why.add ("This track's noise floor is " + juce::String (juce::roundToInt (floorDb)) + " dBFS, " + juce::String (juce::roundToInt (snr)) + " dB under your playing"
                    + (snr < 30.0 ? ": noisy, worth gating." : "."));
@@ -163,7 +163,7 @@ inline std::vector<FlatAdvice> flatlinerAdvice (const std::vector<TrackInfo>& tr
                              + "Apply Flatliner to the clip (ARA), or put it first on the track"
                              + (g == FlatGroup::guitar ? " (after Dead Air, if it has one)" : "") + ", then press UPDATE.";
             if (g == FlatGroup::backing) why << " It levels it gently (3 dB at most), so it keeps its shape and stays under the lead.";
-            if (idx.size() > 1) why << " The Master sets every " << (g == FlatGroup::guitar ? "lead guitar" : (g == FlatGroup::backing ? "backing vocal" : "lead vocal"))
+            if (idx.size() > 1) why << " Mix Bus sets every " << (g == FlatGroup::guitar ? "lead guitar" : (g == FlatGroup::backing ? "backing vocal" : "lead vocal"))
                                     << " Flatliner together, so parts on different tracks meet at one level.";
             out.push_back ({ name, why, g == FlatGroup::backing, g == FlatGroup::guitar });
         }
@@ -414,7 +414,7 @@ inline TrackPlan planLowBlow (const HelperInfo& h, const LowClash& clash, const 
         p.why.add (clash.kickName + " and " + clash.bassName + " fight " + juce::String (bandDefs()[(size_t) clash.band].label) + " ("
                    + bandDefs()[(size_t) clash.band].range + " Hz): their levels there are only " + juce::String (clash.gapDb, 1) + " dB apart.");
     else if (! clash.measured)
-        p.why.add ("No Servant with ROLE Kick (or Drums) and Bass, so The Master can't measure the clash: genre settings. Put The Servant on both for a closer fit.");
+        p.why.add ("No Servant with ROLE Kick (or Drums) and Bass, so Mix Bus can't measure the clash: genre settings. Put The Servant on both for a closer fit.");
     p.why.add ("DEPTH -" + juce::String (juce::roundToInt (depth)) + " dB: " + depthWhy + ".");
     p.why.add ("CROSSOVER " + juce::String (juce::roundToInt (xo)) + " Hz (LOWS ONLY): " + xoWhy + ".");
     p.why.add ("RELEASE " + juce::String (juce::roundToInt (release)) + " ms, HOLD " + juce::String (juce::roundToInt (hold)) + " ms: " + relWhy + ".");
@@ -446,7 +446,7 @@ inline TrackPlan planTrackChop (const HelperInfo& h, const TrackInfo* t, const G
     const double secs = h.extra.getProperty ("seconds", 0.0);
     if (secs < 5.0 || peak <= -90.0)
     {
-        p.why.add ("Cutthroat on this track hasn't heard the song yet: press RESET on The Master, play the song, then UPDATE.");
+        p.why.add ("Cutthroat on this track hasn't heard the song yet: press RESET on Mix Bus, play the song, then UPDATE.");
         p.note = "NOT HEARD YET";
         return p;
     }

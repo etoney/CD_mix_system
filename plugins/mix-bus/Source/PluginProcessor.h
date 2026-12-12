@@ -77,7 +77,7 @@ public:
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
-    // ---- MIX BUS: the clipper (Cutthroat) and glue (Dominatrix) are stages inside this plugin.
+    // ---- MIX BUS: the clipper (Clipper) and glue (Glue) are stages inside this plugin.
     //      The planning code still sees them as the two master-bus plugins ("internal peers"),
     //      so everything it does for them (APPLY, REFINE, START OVER, POLISH) sets these stages.
     static constexpr const char* kCutId = "mixbus-cut";

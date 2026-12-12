@@ -266,19 +266,19 @@ int main (int argc, char** argv)
 
         auto quiet = ok; quiet.lufs = rock.stat (mst::fLufs).mean - 5.0f;
         r = mst::advise (quiet, rock);
-        check (hasItem (r, mst::Sev::fix, "QUIETER", mst::plug::dominatrix), "too quiet -> FIX, points at Dominatrix");
+        check (hasItem (r, mst::Sev::fix, "QUIETER", mst::plug::dominatrix), "too quiet -> FIX, points at Glue");
 
         auto hot = ok; hot.truePeak = 0.4f; hot.clipEvents = 40;
         r = mst::advise (hot, rock);
-        check (hasItem (r, mst::Sev::fix, "TRUE PEAKS", mst::plug::dominatrix) && hasItem (r, mst::Sev::fix, "CLIPPING", mst::plug::chopShop), "over 0 dBTP + clipping -> Dominatrix CEILING and Cutthroat");
+        check (hasItem (r, mst::Sev::fix, "TRUE PEAKS", mst::plug::dominatrix) && hasItem (r, mst::Sev::fix, "CLIPPING", mst::plug::chopShop), "over 0 dBTP + clipping -> Glue CEILING and Clipper");
 
         auto spiky = ok; spiky.plr = rock.stat (mst::fPlr).mean + 4.0f;
         r = mst::advise (spiky, rock);
-        check (hasItem (r, mst::Sev::fix, "PEAKS STICKING OUT", mst::plug::chopShop), "too dynamic -> Cutthroat");
+        check (hasItem (r, mst::Sev::fix, "PEAKS STICKING OUT", mst::plug::chopShop), "too dynamic -> Clipper");
 
         auto wideBass = ok; wideBass.lowCorrelation = 0.3f;
         r = mst::advise (wideBass, rock);
-        check (hasItem (r, mst::Sev::fix, "LOW END", mst::plug::dominatrix), "stereo bass -> Dominatrix BASS MONO");
+        check (hasItem (r, mst::Sev::fix, "LOW END", mst::plug::dominatrix), "stereo bass -> Glue BASS MONO");
 
         auto hum = ok; hum.humSeconds = 5; hum.humHz = 50; hum.humDb = 25;
         r = mst::advise (hum, rock);
@@ -621,7 +621,7 @@ int main (int argc, char** argv)
         }
         check (res.tracks[3].compOn && ! res.tracks[0].compOn, juce::String::formatted ("the snare that makes the peaks gets compressed (%.0f%%), the guitar doesn't", res.tracks[3].comp));
         bool punchWhy = false; for (auto& w : res.tracks[3].why) if (w.startsWith ("COMP STYLE PUNCH")) punchWhy = true;
-        check (punchWhy && res.tracks[3].params.count ("compStyle") == 0, "the snare's compressor reason names its style (PUNCH); The Master leaves STYLE on AUTO");
+        check (punchWhy && res.tracks[3].params.count ("compStyle") == 0, "the snare's compressor reason names its style (PUNCH); Mix Bus leaves STYLE on AUTO");
         check (! res.tracks[0].why.isEmpty() && res.tracks[0].why[0].contains ("% of the mix"), "every track's changes come with reasons");
         bool maxSix = true;
         for (auto& tp : res.tracks) { int k = 0; for (auto v : tp.eq) if (std::abs (v) >= 0.5f) ++k; maxSix = maxSix && k <= 6; }
@@ -871,7 +871,7 @@ int main (int argc, char** argv)
         check (emptyListed && folders.size() == 2, "an empty folder is listed but makes no profile yet");
         check (myRoot.getChildFile ("My Band").getChildFile (".castle-danger-cache.json").existsAsFile(), "the measurements are cached in the folder");
         const auto songFx = analyse (drumMix (0.8f), 20.0);
-        check (std::abs (profs[0].stat (mst::fLufs).mean - songFx.lufs) < 0.3f, juce::String::formatted ("the profile is the song as The Master hears it (%.1f vs %.1f LUFS)", profs[0].stat (mst::fLufs).mean, songFx.lufs));
+        check (std::abs (profs[0].stat (mst::fLufs).mean - songFx.lufs) < 0.3f, juce::String::formatted ("the profile is the song as Mix Bus hears it (%.1f vs %.1f LUFS)", profs[0].stat (mst::fLufs).mean, songFx.lufs));
         const auto near = mst::detectGenre (songFx, factory.genres);
         check (profs[0].stat (mst::fBand0 + 3).sd >= factory.genres[(size_t) near.front().index].stat (mst::fBand0 + 3).sd - 1e-4f,
                "with one song the allowed spread comes from the closest factory genre");
@@ -940,7 +940,7 @@ int main (int argc, char** argv)
                + juce::String (f1.params.count ("b1t") ? f1.params.at ("b1t") : 0.0f, 1) + " dB) with a reason");
         auto c0 = mst::planChain (steady, rockG), c1 = mst::planChain (harsh, rockG);
         check (c0.step ("freak") == nullptr && c1.step ("freak") != nullptr && c1.steps[0].kind == "freak" && c1.steps.back().kind == "dominatrix",
-               "prescription: The Freak first (only when needed), Dominatrix last before The Master");
+               "prescription: The Freak first (only when needed), Glue last before Mix Bus");
         bool why = false; for (auto& c : c1.changes) if (c.plugin == "freak" && c.why.contains ("PRESENCE") && c.why.contains ("Threshold")) why = true;
         check (why, "The Freak's band change explains the range, the jump and the threshold");
         const auto rt = mst::ChainPlan::fromVar (c1.toVar());
@@ -950,19 +950,19 @@ int main (int argc, char** argv)
             const auto* dl = lo.step ("dominatrix"); const auto* dh = hi.step ("dominatrix");
             check (dl->params.at ("ceiling") == 0.0f && dh->params.at ("ceiling") == 1.0f && dh->params.at ("outputDb") < dl->params.at ("outputDb")
                    && hi.masterFix.ceilingDb == -6.0f && hi.headroom,
-                   juce::String::formatted ("OUTPUT -6 dB plan: Dominatrix CEILING -6, OUTPUT %.1f (peaks to -6.3) instead of %.1f; safety limiter -6", dh->params.at ("outputDb"), dl->params.at ("outputDb")));
+                   juce::String::formatted ("OUTPUT -6 dB plan: Glue CEILING -6, OUTPUT %.1f (peaks to -6.3) instead of %.1f; safety limiter -6", dh->params.at ("outputDb"), dl->params.at ("outputDb")));
             // a quiet mix in -6 dB mode: OUTPUT is never a boost (it would only clip the drums on the -6 dB ceiling)
             auto quiet = harsh; quiet.truePeak = -14.0f; quiet.samplePeak = -14.0f; quiet.lufs -= 10.0f;
             const auto qh = mst::planChain (quiet, rockG, true);
             check (qh.step ("dominatrix")->params.at ("outputDb") <= 0.0f,
-                   juce::String::formatted ("OUTPUT -6 dB: Dominatrix is never turned up into the ceiling (OUTPUT %+.1f dB on a quiet mix)", qh.step ("dominatrix")->params.at ("outputDb")));
+                   juce::String::formatted ("OUTPUT -6 dB: Glue is never turned up into the ceiling (OUTPUT %+.1f dB on a quiet mix)", qh.step ("dominatrix")->params.at ("outputDb")));
             auto spiky = harsh; spiky.plr = rockG.stat (mst::fPlr).mean + 9.0f;
             const auto sp = mst::planChain (spiky, rockG, true);
             const auto* cs = sp.step ("chopshop");
             check (cs != nullptr && cs->params.at ("ceilingDb") >= spiky.samplePeak - 3.05f,
-                   juce::String::formatted ("Cutthroat never shaves more than 3 dB (ceiling %.1f under a %.1f dBFS peak)", cs != nullptr ? cs->params.at ("ceilingDb") : 0.0f, spiky.samplePeak));
+                   juce::String::formatted ("Clipper never shaves more than 3 dB (ceiling %.1f under a %.1f dBFS peak)", cs != nullptr ? cs->params.at ("ceilingDb") : 0.0f, spiky.samplePeak));
             auto narrow = harsh; narrow.width = rockG.stat (mst::fWidth).mean - 12.0f;
-            check (mst::planChain (narrow, rockG, true).step ("dominatrix")->params.at ("width") <= 130.0f, "Dominatrix WIDTH stays at 130 % or under");
+            check (mst::planChain (narrow, rockG, true).step ("dominatrix")->params.at ("width") <= 130.0f, "Glue WIDTH stays at 130 % or under");
             const auto quietMix = mst::advise (harsh, rockG, true);
             bool loudFix = false; for (auto& it : quietMix.items) if (it.title.contains ("QUIETER")) loudFix = true;
             check (! loudFix && mst::advise (harsh, rockG, true).score >= mst::advise (harsh, rockG, false).score, "OUTPUT -6 dB: the report doesn't mark a mix down for being quieter than a finished record");
@@ -1106,10 +1106,10 @@ int main (int argc, char** argv)
             const auto ck = mst::planTrackChop (kitH, &snare, metal);
             check (ck.params.at ("shape") == 1.0f && ck.params.at ("ceilingDb") < c.params.at ("ceilingDb"), "a full kit gets a SOFT knee; metal shaves a little deeper");
             auto fresh = cs; fresh.extra = ex ({ { "track", "Snare" }, { "seconds", 0.0 } });
-            check (mst::planTrackChop (fresh, &snare, byId ("rock")).params.empty(), "Cutthroat: nothing is set until it has heard the song");
+            check (mst::planTrackChop (fresh, &snare, byId ("rock")).params.empty(), "Cutthroat on a track: nothing is set until it has heard the song");
             mst::TrackPlan sv; sv.kind = "servant"; sv.role = "Snare"; sv.compOn = true;
             mst::TrackPlan gt = sv; gt.role = "Rhythm Guitar";
-            check (mst::wantsDrumClip (sv) && ! mst::wantsDrumClip (gt), "a clipper is wanted on drum tracks The Master would compress for the peaks, not on guitars");
+            check (mst::wantsDrumClip (sv) && ! mst::wantsDrumClip (gt), "a clipper is wanted on drum tracks Mix Bus would compress for the peaks, not on guitars");
 
             mst::TrackInfo bass; bass.name = "Bass DI"; bass.role = "Bass";
             const double bb[10] = { 0.6, 1.0, 0.3, 0.1, 0.03, 0.01, 0.005, 0.001, 0.0, 0.0 };
@@ -1399,7 +1399,7 @@ int main (int argc, char** argv)
         {
             juce::StringArray kinds; for (auto& s : cp.steps) kinds.add (s.kind);
             check (kinds.joinIntoString (",") == (hasFreak ? "freak,chopshop,dominatrix" : "chopshop,dominatrix"),
-                   "prescription: " + kinds.joinIntoString (" > ") + " > The Master");
+                   "prescription: " + kinds.joinIntoString (" > ") + " > Mix Bus");
             juce::StringArray fb;
             if (hasFreak) for (int b = 1; b <= 6; ++b) if (cp.step ("freak")->params.at ("b" + juce::String (b) + "on") > 0.5f)
                 fb.add (juce::String (cp.step ("freak")->params.at ("b" + juce::String (b) + "f"), 0) + " Hz " + juce::String (cp.step ("freak")->params.at ("b" + juce::String (b) + "d"), 0) + " dB");
@@ -1410,8 +1410,8 @@ int main (int argc, char** argv)
             for (auto& ad : cp.adds) if (ad.kind == "buzzkill") { if (ad.track == "Lead Vox" && ad.why.contains ("60 Hz hum")) voxAdd = true; if (ad.track.isEmpty()) generic = true; }
             check (voxAdd && ! generic, "the Servants say where the hum is: Dead Air asked for on Lead Vox only, not on every guitar and bass track");
         }
-        check (cp.step ("dominatrix")->params.at ("outputDb") > 3.0f && cp.step ("dominatrix")->params.at ("ceiling") == 0.0f, "Dominatrix: OUTPUT drives into the -1 dB ceiling");
-        check (cp.step ("chopshop")->params.at ("ceilingDb") < cp.before.samplePeak - 1.0f && cp.step ("chopshop")->params.at ("shape") == 1.0f, "Cutthroat: soft ceiling under the loudest peaks");
+        check (cp.step ("dominatrix")->params.at ("outputDb") > 3.0f && cp.step ("dominatrix")->params.at ("ceiling") == 0.0f, "Glue: OUTPUT drives into the -1 dB ceiling");
+        check (cp.step ("chopshop")->params.at ("ceilingDb") < cp.before.samplePeak - 1.0f && cp.step ("chopshop")->params.at ("shape") == 1.0f, "Clipper: soft ceiling under the loudest peaks");
         bool allWhy = ! cp.changes.empty(); for (auto& c : cp.changes) allWhy = allWhy && c.why.isNotEmpty();
         check (allWhy, juce::String::formatted ("every planned change has a reason (%d changes)", (int) cp.changes.size()));
         int nServ = 0; const mst::TrackPlan *bkPlan = nullptr, *flPlan = nullptr;
@@ -1507,7 +1507,7 @@ int main (int argc, char** argv)
                && flt.sets == 1 && std::abs (flt.params["range"] - flPlan->params.at ("range")) < 0.01,
                "Dead Air and Flatliner received their settings");
         check (domS.sets() == 1 && std::abs (domS.get ("outputDb") - cp.step ("dominatrix")->params.at ("outputDb")) < 0.01 && chopS.sets() == 1
-               && std::abs (chopS.get ("ceilingDb") - cp.step ("chopshop")->params.at ("ceilingDb")) < 0.01, "Dominatrix and Cutthroat received their settings");
+               && std::abs (chopS.get ("ceilingDb") - cp.step ("chopshop")->params.at ("ceilingDb")) < 0.01, "the Glue and Clipper stages received their settings");
         if (hasFreak)
             check (frk.sets == 1 && std::abs (frk.params["b1d"] - cp.step ("freak")->params.at ("b1d")) < 0.01 && frk.params.count ("b6on") && freakNotes == 1 && freakNote0.isNotEmpty(),
                    "The Freak received its bands and the reason for each (" + freakNote0 + ")");
@@ -1515,14 +1515,14 @@ int main (int argc, char** argv)
         int servantEntries = 0, helperEntries = 0;
         for (auto& e : p.getLog())
         {
-            if (e.plugin != "The Master") { confirmed = confirmed && e.confirmed; ++n; }
+            if (e.plugin != "Mix Bus") { confirmed = confirmed && e.confirmed; ++n; }
             if (e.plugin == "The Servant") ++servantEntries;
             if ((e.plugin == "Dead Air" || e.plugin == "Flatliner") && e.detail.isNotEmpty()) ++helperEntries;
         }
         check (servantEntries == 2 && helperEntries == 2, "the log has an entry per track plugin, each with its reasons");
         check (n > 5 && confirmed, juce::String::formatted ("the log explains every change and shows both plugins confirmed (%d entries)", n));
         bool fromShown = false;
-        for (auto& e : p.getLog()) if (e.plugin == "Dominatrix" && e.title.startsWith ("OUTPUT  0.0 > ")) fromShown = true;
+        for (auto& e : p.getLog()) if (e.plugin == "Glue" && e.title.startsWith ("OUTPUT  0.0 > ")) fromShown = true;
         check (fromShown, "the log shows old > new values");
         {
             ovResult = juce::var();
@@ -1550,12 +1550,12 @@ int main (int argc, char** argv)
             const auto* pl = ovResult.getProperty ("report", {}).getProperty ("polish_locks", {}).getArray();
             bool logged = false; for (auto& e : p.getLog()) if (e.title.startsWith ("POLISH: kept TRIM on")) logged = true;
             check ((bool) ovResult.getProperty ("ok", false) && pl != nullptr && pl->contains ("servant|rhythm gtr|trim"),
-                   "Overlord POLISH: The Master keeps the locked control and says so in its report (" + ovResult.getProperty ("error", "").toString() + ")");
+                   "Overlord POLISH: Mix Bus keeps the locked control and says so in its report (" + ovResult.getProperty ("error", "").toString() + ")");
             check (gtr.sets > setsBefore && ! gtr.lastSet.getProperty ("params", {}).hasProperty ("trim") && std::abs (gtr.params["trim"] - 2.5) < 0.01 && logged,
                    juce::String::formatted ("POLISH: the guitar's Servant got its new plan without TRIM, your +2.5 dB stays, and the log says so (%d new sets)", gtr.sets - setsBefore));
         }
         check (p.isFixOn() && p.currentFixParams().loudOn && std::abs (p.currentFixParams().gainDb) < 0.01f && ! p.currentFixParams().dynOn && ! p.currentFixParams().stereoOn,
-               "The Master's own part: EQ + safety limiter only");
+               "Mix Bus's own part: EQ + safety limiter only");
         pump (800);
         pme->refreshNow();
         check (writePng (ped->createComponentSnapshot (ped->getLocalBounds(), true, 2.0f), dir.getChildFile ("gui_plugins_applied.png")), "MY PLUGINS: applied, with the change log");
@@ -1616,7 +1616,7 @@ int main (int argc, char** argv)
             bool rebelNote = false; for (auto& o : p.getChainPlan().onTracks) if (o.startsWith ("REBEL") && o.contains ("Rhythm Gtr")) rebelNote = true;
             // nobody asked for a Cutthroat on the guitar: it's yours, so REBEL goes on and nothing else is sent
             check (tc != nullptr && tc->rebel && chop2.params["rebel"] > 0.5 && chop2.params["ceilingDb"] == 0.0 && rebelNote,
-                   "a Cutthroat The Master didn't ask for: it switches its REBEL on, says so, and leaves its settings alone");
+                   "a Cutthroat Mix Bus didn't ask for: it switches its REBEL on, says so, and leaves its settings alone");
             pump (600);
             const int setsRebel = chop2.sets;
             pme->refreshNow(); pme->pressAutoFix();
@@ -1637,7 +1637,7 @@ int main (int argc, char** argv)
         {
             const auto d = pme->diagnosticsText();
             dir.getChildFile ("diagnostics.txt").replaceWithText (d);
-            check (d.contains ("REPORT (") && d.contains ("PRESCRIPTION") && d.contains ("Dominatrix") && d.contains ("WHAT I CHANGED & WHY")
+            check (d.contains ("REPORT (") && d.contains ("PRESCRIPTION") && d.contains ("Glue") && d.contains ("WHAT I CHANGED & WHY")
                    && d.contains ("Lead Gtr") && d.contains ("measured: ") && d.contains ("bandPow"),
                    juce::String::formatted ("EXPORT DIAGNOSTICS: report, prescription, change log and every track's measurements in one file (%d chars)", d.length()));
         }
@@ -1652,7 +1652,7 @@ int main (int argc, char** argv)
         const int before = domS.sets();
         check (p.refineChain().isEmpty(), "REFINE after a play-through");
         for (int i = 0; i < 20 && domS.sets() == before; ++i) pump (50);
-        check (domS.sets() > before && p.getLog().back().detail.isNotEmpty(), "REFINE adjusts Dominatrix's OUTPUT from the measured loudness and explains it");
+        check (domS.sets() > before && p.getLog().back().detail.isNotEmpty(), "REFINE adjusts Glue's OUTPUT from the measured loudness and explains it");
         pinger.stopTimer();
         trackPinger.stopTimer();
         ped.reset();
@@ -1669,7 +1669,7 @@ int main (int argc, char** argv)
         for (int i = 0; i < 40 && domS.sets() == domSetsBefore; ++i) pump (50);
         check (p.getChainPlan().headroom && domS.sets() > domSetsBefore && std::abs (domS.get ("ceiling") - 1.0) < 0.01
                && std::abs (p.currentFixParams().ceilingDb + 6.0f) < 0.01f && p.getChainPlan().tracks.size() == cp.tracks.size(),
-               juce::String::formatted ("OUTPUT -6 dB after APPLY: Dominatrix CEILING -6 dB, OUTPUT %.1f dB, safety limiter -6 dBTP, tracks kept", domS.get ("outputDb")));
+               juce::String::formatted ("OUTPUT -6 dB after APPLY: Glue CEILING -6 dB, OUTPUT %.1f dB, safety limiter -6 dBTP, tracks kept", domS.get ("outputDb")));
         {   // the user guide's picture of the fix, with OUTPUT at -6 dB (the recommended setting)
             trackPinger.startTimer (250);   // the track plugins keep reporting while the picture is taken
             std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
@@ -1705,10 +1705,10 @@ int main (int argc, char** argv)
             const int ds = domS.sets(), cs = chopS.sets(), gs = gtr.sets;
             p.startOver();
             for (int i = 0; i < 60 && (domS.sets() == ds || chopS.sets() == cs || gtr.sets == gs || gtr.params["toneOn"] != 0.0); ++i) pump (50);
-            check (p.getChainStage() == 0 && ! p.getChainPlan().valid && ! p.isFixOn(), "START OVER clears the prescription and turns The Master's own fix off");
+            check (p.getChainStage() == 0 && ! p.getChainPlan().valid && ! p.isFixOn(), "START OVER clears the prescription and turns Mix Bus's own fix off");
             check (std::abs (domS.get ("outputDb")) < 0.01 && std::abs (domS.get ("ceiling") - 2.0) < 0.01 && std::abs (domS.get ("discipline")) < 0.01
                    && std::abs (chopS.get ("mix")) < 0.01 && std::abs (gtr.params["toneOn"]) < 0.01 && std::abs (gtr.params["compOn"]) < 0.01,
-                   juce::String::formatted ("START OVER puts Dominatrix, Cutthroat and The Servants back to pass-through (dom out %.1f ceil %.1f disc %.1f, chop mix %.1f, gtr tone %.1f comp %.1f)",
+                   juce::String::formatted ("START OVER puts Glue, Clipper and The Servants back to pass-through (dom out %.1f ceil %.1f disc %.1f, chop mix %.1f, gtr tone %.1f comp %.1f)",
                                             domS.get ("outputDb"), domS.get ("ceiling"), domS.get ("discipline"), chopS.get ("mix"), gtr.params["toneOn"], gtr.params["compOn"]));
             // a fresh prescription through a Dominatrix still turned up refuses, and starts over by itself
             p.setNonRealtime (true);
@@ -1764,7 +1764,7 @@ int main (int argc, char** argv)
         q.setPluginMode (false);
         me->showPage (1);
         check (q.isPluginMode(), "built-in fixes retired: the FIX page switches back to MY PLUGINS");
-        { const auto why = q.applyAutoFix(); check (why.isEmpty() && q.getPlan().valid, "the fix engine still plans (The Master's own EQ + limiter use it)" + (why.isEmpty() ? juce::String() : ": " + why)); }
+        { const auto why = q.applyAutoFix(); check (why.isEmpty() && q.getPlan().valid, "the fix engine still plans (Mix Bus's own EQ + limiter use it)" + (why.isEmpty() ? juce::String() : ": " + why)); }
         q.revertToAuto (MasterProcessor::secEq); q.revertToAuto (MasterProcessor::secStereo);
         me->showPage (0);
 

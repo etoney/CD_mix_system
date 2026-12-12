@@ -8,7 +8,7 @@
 #include <set>
 
 //==============================================================================
-AnalysisWorker::AnalysisWorker() : juce::Thread ("The Master analysis")
+AnalysisWorker::AnalysisWorker() : juce::Thread ("Mix Bus analysis")
 {
     bufL.assign ((size_t) fifo.getTotalSize(), 0.0f);
     bufR.assign ((size_t) fifo.getTotalSize(), 0.0f);
@@ -206,7 +206,7 @@ juce::String MasterProcessor::applyAutoFix()
     worker.getSnapshot (in);
     bool saved = false;
     if (! in.valid) in = getDisplayFeatures (saved);   // the report saved with the project works too
-    if (! in.valid) return "Play the song first: AUTO FIX works from what The Master has heard.";
+    if (! in.valid) return "Play the song first: AUTO FIX works from what Mix Bus has heard.";
     const auto target = resolveTarget (in);
     const auto& genres = library.genres();
     if (target.index < 0 || target.index >= (int) genres.size()) return "No genre profile to aim for.";
@@ -332,10 +332,10 @@ dom::Params MasterProcessor::domParams() const
 void MasterProcessor::refreshInternalPeers()
 {
     for (auto& e : chainLog)
-        if ((e.plugin == "Cutthroat" || e.plugin == "Dominatrix") && (e.peerId.isEmpty() || isInternal (e.peerId))) e.confirmed = true;
+        if ((e.plugin == "Clipper" || e.plugin == "Glue") && (e.peerId.isEmpty() || isInternal (e.peerId))) e.confirmed = true;
     const auto now = juce::Time::getMillisecondCounter();
-    for (auto [id, kind, name, prefix] : { std::tuple<const char*, const char*, const char*, const char*> { kCutId, "chopshop", "Cutthroat", "cut_" },
-                                           { kDomId, "dominatrix", "Dominatrix", "dom_" } })
+    for (auto [id, kind, name, prefix] : { std::tuple<const char*, const char*, const char*, const char*> { kCutId, "chopshop", "Clipper", "cut_" },
+                                           { kDomId, "dominatrix", "Glue", "dom_" } })
     {
         auto& p = peers[id];
         const bool isNew = p.id.isEmpty();
@@ -367,7 +367,7 @@ void MasterProcessor::setInternal (const juce::String& id, const std::map<juce::
         }
     ++internalSetCount[id];
     refreshInternalPeers();
-    const auto display = id == kCutId ? juce::String ("Cutthroat") : juce::String ("Dominatrix");
+    const auto display = id == kCutId ? juce::String ("Clipper") : juce::String ("Glue");
     for (auto& e : chainLog)   // set inside this plugin: confirmed straight away
         if (e.peerId == id || (e.peerId.isEmpty() && e.plugin == display)) e.confirmed = true;
     ++linkVersion;
@@ -543,7 +543,7 @@ void MasterProcessor::setStateInformation (const void* data, int sizeInBytes)
             for (auto& c : chainPlan.changes)
                 chainLog.push_back ({ mst::plugDisplayName (c.plugin), c.label, c.why, chainStage >= 2 });
             for (auto& t : chainPlan.tracks)
-                chainLog.push_back ({ mst::plugDisplayName (t.kind), t.name + " (" + t.role + ")  " + t.summary(), t.why.joinIntoString ("\n"), chainStage >= 2, t.id });
+                chainLog.push_back ({ mst::trackPlugName (t.kind), t.name + " (" + t.role + ")  " + t.summary(), t.why.joinIntoString ("\n"), chainStage >= 2, t.id });
             state.removeProperty ("analysis", nullptr);
             state.removeProperty ("autoFix", nullptr);
             state.removeProperty ("chainPlan", nullptr);
@@ -583,7 +583,7 @@ void MasterProcessor::onLinkMessage (const juce::var& m)
         p.seen = juce::Time::getMillisecondCounter();
         if (type == "applied")
             for (auto& e : chainLog)
-                if (e.peerId.isNotEmpty() ? e.peerId == from : e.plugin == mst::plugDisplayName (kind)) e.confirmed = true;
+                if (e.peerId.isNotEmpty() ? e.peerId == from : (e.plugin == mst::plugDisplayName (kind) || e.plugin == mst::trackPlugName (kind))) e.confirmed = true;
         if (isNew || type == "applied") ++linkVersion;
     }
 }
@@ -672,7 +672,7 @@ std::vector<MasterProcessor::TrackStatus> MasterProcessor::trackStatus() const
         s.peerId = id; s.kind = p.kind; s.linked = true;
         s.name = p.extra.getProperty ("track", "").toString();
         if (s.name.isEmpty()) s.name = "(track name not given by the DAW)";
-        s.role = p.kind == "servant" ? p.extra.getProperty ("role", "Other").toString() : mst::plugDisplayName (p.kind).toUpperCase();
+        s.role = p.kind == "servant" ? p.extra.getProperty ("role", "Other").toString() : (isInternal (id) ? mst::plugDisplayName (p.kind) : mst::trackPlugName (p.kind)).toUpperCase();
         if (chainStage < 1) s.summary = "linked";
         else if (chainPlan.leftOut.contains (id)) s.summary = "on a bus: take it off (see NOTES)";
         else if (p.kind == "servant" && (double) p.extra.getProperty ("seconds", 0.0) < 1.0) s.summary = "silent so far: play the song, then UPDATE";
@@ -817,7 +817,7 @@ void MasterProcessor::sendSet (const juce::String& peerId, const std::map<juce::
         juce::String line = "POLISH: kept " + kept.joinIntoString (", ").toUpperCase() + " on " + who + " as you set it";
         bool seen = false;
         for (auto& c : chainLog) if (c.title == line) seen = true;
-        if (! seen) chainLog.push_back ({ "The Master", line, "You fine-tuned it after the mix; the rest of the mix was brought back to the reference around it.", true });
+        if (! seen) chainLog.push_back ({ "Mix Bus", line, "You fine-tuned it after the mix; the rest of the mix was brought back to the reference around it.", true });
         if (o->getProperties().isEmpty()) return;
     }
     m->setProperty ("params", juce::var (o));
@@ -841,7 +841,7 @@ void MasterProcessor::startOver()
     if (link)
         for (auto& [id, p] : peers)
             if (auto it = neutral.find (p.kind); it != neutral.end())
-                sendSet (id, it->second, "The Master: START OVER (back to neutral)");
+                sendSet (id, it->second, "Mix Bus: START OVER (back to neutral)");
     setParam ("fixOn", 0.0f);
     chainPlan = {};
     chainStage = 0;
@@ -855,7 +855,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
 {
     bool saved = false;
     auto in = fromFrozen && chainPlan.valid ? chainPlan.before : getDisplayFeatures (saved);
-    if (! in.valid) return "Play the whole song first (with no plugins on the master bus before The Master), then press PRESCRIBE.";
+    if (! in.valid) return "Play the whole song first (with no plugins on the master bus before Mix Bus), then press PRESCRIBE.";
     if (! fromFrozen)
     {
         // a fresh prescription has to hear the mix itself, not the mix through an earlier prescription
@@ -870,7 +870,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         if (tainted)
         {
             startOver();
-            return "The plugins on the master bus were still set from an earlier prescription, so The Master put every Mix System plugin back to neutral. "
+            return "The plugins on the master bus were still set from an earlier prescription, so Mix Bus put every Mix System plugin back to neutral. "
                    "Play the song again from the top, then press PRESCRIBE.";
         }
     }
@@ -955,7 +955,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         h.track = p.extra.getProperty ("track", "").toString();
         if (p.kind != "flatliner" && p.kind != "afterlife" && h.track.isNotEmpty() && busNames.contains (h.track))
         {
-            busNotes.add (juce::String (mst::plugDisplayName (p.kind)) + " is on " + h.track + ", a bus. Take it off: "
+            busNotes.add (juce::String (mst::trackPlugName (p.kind)) + " is on " + h.track + ", a bus. Take it off: "
                           + (p.kind == "lowblow" ? "Low Blow goes on the bass track only, with the kick on its sidechain."
                                                  : "it goes on the track itself, after that track's Servant."));
             chainPlan.leftOut.addIfNotAlreadyThere (id);
@@ -1053,12 +1053,12 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             if (! asked && ! autoRebelled.contains (key))
             {
                 autoRebelled.add (key);
-                sendSet (h.id, { { "rebel", 1.0f } }, "The Master: REBEL on (you put this here yourself)");
+                sendSet (h.id, { { "rebel", 1.0f } }, "Mix Bus: REBEL on (you put this here yourself)");
                 if (auto it = peers.find (h.id); it != peers.end())
                     if (auto* o = it->second.params.getDynamicObject()) o->setProperty ("rebel", 1.0);
                 rebel = true;
-                rebelNotes.add ("REBEL: " + juce::String (mst::plugDisplayName (h.kind)) + " on " + h.track + " wasn't asked for, so The Master switched its REBEL on and "
-                                "leaves it exactly as you set it. Turn REBEL off on it to let The Master run it.");
+                rebelNotes.add ("REBEL: " + juce::String (mst::trackPlugName (h.kind)) + " on " + h.track + " wasn't asked for, so Mix Bus switched its REBEL on and "
+                                "leaves it exactly as you set it. Turn REBEL off on it to let Mix Bus run it.");
             }
         }
         if (rebel)
@@ -1066,7 +1066,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             mst::TrackPlan p;
             p.kind = h.kind; p.id = h.id; p.name = h.track.isNotEmpty() ? h.track : juce::String ("(unnamed track)"); p.role = h.role;
             p.rebel = true; p.note = "REBEL: HANDS OFF";
-            p.why.add ("REBEL is on: The Master leaves this " + juce::String (mst::plugDisplayName (h.kind)) + " exactly as you set it. It still hears what it does in the mix.");
+            p.why.add ("REBEL is on: Mix Bus leaves this " + juce::String (mst::trackPlugName (h.kind)) + " exactly as you set it. It still hears what it does in the mix.");
             chainPlan.tracks.push_back (p);
             if (h.kind == "lowblow") anyLowBlow = true;
             if (h.kind == "buzzkill") anyBuzz = true;
@@ -1152,7 +1152,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
                                             + juce::String (h.sec) + " s). Put Dead Air first on the track (right after the amp sim or DI), then press UPDATE." });
         if (humTracks.empty() && in.humSeconds >= 1.0f)
             chainPlan.adds.push_back ({ "servant", "The track with the hum", juce::String (in.humHz) + " Hz hum in the mix, but none of your Servants hears it on its own track: "
-                                        "it's on a track without The Servant (or on a bus). Put The Servant there, play the song, and The Master will point Dead Air at it." });
+                                        "it's on a track without The Servant (or on a bus). Put The Servant there, play the song, and Mix Bus will point Dead Air at it." });
     }
     else if (in.humSeconds >= 1.0f && anyBuzz)
     {   // older Servants (no noise report): if every Dead Air sits on a clean track, point at the others, the bass first
@@ -1242,7 +1242,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             const auto& name = tracks[(size_t) lead].name;
             chainPlan.adds.push_back ({ "afterlife", name, G.name + "'s songs have more space than your mix: their tails ring " + juce::String (wetter, 1)
                                         + " dB louder after a stop (about " + juce::String (G.spaceDecay, 1) + " s long). Put Afterlife on " + name
-                                        + ", after The Servant and Flatliner, then press UPDATE: The Master sets a vocal plate with that decay, a tempo-locked "
+                                        + ", after The Servant and Flatliner, then press UPDATE: Mix Bus sets a vocal plate with that decay, a tempo-locked "
                                         "pre-delay and ducking, so the words stay clear. (Backing vocals: one Afterlife on a bus they share.)" });
         }
     }
@@ -1258,7 +1258,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
                 else if (mst::roleIs (t.role, { "Backing" }) || mst::backingName (t.name)) backBus = true;
                 else leadBus = true;
                 chainPlan.onTracks.add ("FLATLINER BUS: Flatliner on " + t.name + " works, in live mode only (a bus has no clip for ARA). For ARA, take it off the bus and "
-                                        "apply Flatliner to each track it carries: The Master sets them together, so the parts still meet.");
+                                        "apply Flatliner to each track it carries: Mix Bus sets them together, so the parts still meet.");
             }
         for (int k = chainPlan.onTracks.size(); --k >= 0;) if (chainPlan.onTracks[k].startsWith ("FLATLINER") && ! chainPlan.onTracks[k].startsWith ("FLATLINER BUS")) chainPlan.onTracks.remove (k);
         chainPlan.removeAdds ("flatliner");
@@ -1287,7 +1287,7 @@ juce::String MasterProcessor::applyChain()
     juce::StringArray missing;
     for (auto& s : st) if (! s.linked) missing.add (s.name);
     if (! missing.isEmpty())
-        return "Put " + missing.joinIntoString (" and ") + " on the master bus (before The Master) first. If more than one copy is open, play a few seconds so The Master can tell which one is on the bus.";
+        return "Put " + missing.joinIntoString (" and ") + " on the master bus (before Mix Bus) first. If more than one copy is open, play a few seconds so Mix Bus can tell which one is on the bus.";
 
     chainLog.clear();
     juce::StringArray rebelSteps;
@@ -1296,7 +1296,7 @@ juce::String MasterProcessor::applyChain()
         const auto* step = chainPlan.step (s.kind);
         const auto peer = peers.at (s.peerId);   // a copy: setting an internal stage refreshes its entry
         if (isRebel (s.peerId)) { rebelSteps.add (s.kind); continue; }   // REBEL: left as you set it
-        sendSet (s.peerId, step->params, "The Master: " + chainPlan.genreName + " prescription");
+        sendSet (s.peerId, step->params, "Mix Bus: " + chainPlan.genreName + " prescription");
         if (! step->notes.isEmpty())
         {
             auto m = cdlink::Endpoint::makeMessage ("freak-notes");   // The Freak shows why each band is there
@@ -1321,7 +1321,7 @@ juce::String MasterProcessor::applyChain()
         // a BALANCE move nobody put on the fader (Overlord not connected): it goes on TRIM instead
         if (t.kind == "servant" && std::abs (t.faderDb) > 0.01f && fadersMoved.count (t.id) == 0)
             params["trim"] = juce::jlimit (-24.0f, 12.0f, t.trimDb + t.faderDb);
-        sendSet (t.id, params, "The Master: " + chainPlan.genreName + " mix balance");
+        sendSet (t.id, params, "Mix Bus: " + chainPlan.genreName + " mix balance");
         if (t.kind == "freak")
         {
             auto m = cdlink::Endpoint::makeMessage ("freak-notes");
@@ -1344,7 +1344,7 @@ juce::String MasterProcessor::applyChain()
     setParam ("fixOn", 1.0f);
 
     for (auto& k : rebelSteps)
-        chainLog.push_back ({ mst::plugDisplayName (k), "REBEL: HANDS OFF", "REBEL is on, so The Master left every setting as you set it and plans the rest around it.", true });
+        chainLog.push_back ({ mst::plugDisplayName (k), "REBEL: HANDS OFF", "REBEL is on, so Mix Bus left every setting as you set it and plans the rest around it.", true });
     for (auto& c : chainPlan.changes)
     {
         if (rebelSteps.contains (c.plugin)) continue;
@@ -1361,7 +1361,7 @@ juce::String MasterProcessor::applyChain()
     for (auto& t : chainPlan.tracks)
     {
         const bool there = peers.count (t.id) > 0;
-        chainLog.push_back ({ mst::plugDisplayName (t.kind), t.name + " (" + t.role + ")  " + (there ? t.summary() : juce::String ("NOT LINKED, SKIPPED")),
+        chainLog.push_back ({ mst::trackPlugName (t.kind), t.name + " (" + t.role + ")  " + (there ? t.summary() : juce::String ("NOT LINKED, SKIPPED")),
                               t.why.joinIntoString ("\n"), false, t.id });
     }
     chainStage = 2;
@@ -1444,14 +1444,14 @@ juce::String MasterProcessor::refineChain()
         const float next = juce::jlimit (-12.0f, 12.0f, std::round ((cur + want) * 10.0f) / 10.0f);
         if (std::abs (next - cur) >= 0.2f)
         {
-            sendSet (dom, { { "outputDb", next } }, "The Master: refine loudness");
-            added.push_back ({ "Dominatrix", "OUTPUT  " + juce::String (cur, 1) + " > " + juce::String (next, 1) + " dB",
+            sendSet (dom, { { "outputDb", next } }, "Mix Bus: refine loudness");
+            added.push_back ({ "Glue", "OUTPUT  " + juce::String (cur, 1) + " > " + juce::String (next, 1) + " dB",
                                why });
         }
         if (after.lowCorrelation < 0.9f && (double) peers.at (dom).params.getProperty ("bassMono", 0.0) < 0.5)
         {
-            sendSet (dom, { { "bassMono", 1.0f } }, "The Master: refine");
-            added.push_back ({ "Dominatrix", "BASS MONO  ON", "The low end still isn't centred after the chain." });
+            sendSet (dom, { { "bassMono", 1.0f } }, "Mix Bus: refine");
+            added.push_back ({ "Glue", "BASS MONO  ON", "The low end still isn't centred after the chain." });
         }
     }
     const auto chop = resolvePeer ("chopshop");
@@ -1459,11 +1459,11 @@ juce::String MasterProcessor::refineChain()
     {
         const float cur = (float) (double) peers.at (chop).params.getProperty ("ceilingDb", 0.0);
         const float next = juce::jmax (-24.0f, cur - 1.0f);
-        sendSet (chop, { { "ceilingDb", next } }, "The Master: refine peaks");
-        added.push_back ({ "Cutthroat", "CEILING  " + juce::String (cur, 1) + " > " + juce::String (next, 1) + " dB",
+        sendSet (chop, { { "ceilingDb", next } }, "Mix Bus: refine peaks");
+        added.push_back ({ "Clipper", "CEILING  " + juce::String (cur, 1) + " > " + juce::String (next, 1) + " dB",
                            "Peaks still stick out " + juce::String (after.plr, 1) + " dB over the average after the chain; shaving another dB." });
     }
-    if (added.empty()) added.push_back ({ "The Master", "NOTHING TO REFINE", "Loudness, peaks and low end landed where " + g.name + " records sit." });
+    if (added.empty()) added.push_back ({ "Mix Bus", "NOTHING TO REFINE", "Loudness, peaks and low end landed where " + g.name + " records sit." });
     for (auto& a : added) chainLog.push_back (a);
     resetAnalysis();
     ++linkVersion;
@@ -1618,7 +1618,7 @@ static juce::var reportToVar (const mst::Report& r)
 juce::var MasterProcessor::linkReport() const
 {
     auto* o = new juce::DynamicObject();
-    o->setProperty ("plugin", "The Master");
+    o->setProperty ("plugin", "Mix Bus");
     o->setProperty ("version", JucePlugin_VersionString);
     o->setProperty ("stage", chainStage == 0 ? "not prescribed" : chainStage == 1 ? "prescribed" : "applied");
     o->setProperty ("next_step", nextStepName());
@@ -1698,7 +1698,7 @@ juce::var MasterProcessor::linkReport() const
         for (auto& t : cp.tracks)
         {
             auto* x = new juce::DynamicObject();
-            x->setProperty ("plugin", mst::plugDisplayName (t.kind)); x->setProperty ("track", t.name); x->setProperty ("role", t.role);
+            x->setProperty ("plugin", mst::trackPlugName (t.kind)); x->setProperty ("track", t.name); x->setProperty ("role", t.role);
             if (t.share >= 0) x->setProperty ("share_of_mix", (double) t.share);
             x->setProperty ("summary", t.summary());
             x->setProperty ("settings", mapToVar (t.params));
@@ -1708,7 +1708,7 @@ juce::var MasterProcessor::linkReport() const
         for (auto& a : cp.adds)
         {
             auto* x = new juce::DynamicObject();
-            x->setProperty ("plugin", mst::plugDisplayName (a.kind));
+            x->setProperty ("plugin", mst::trackPlugName (a.kind));
             x->setProperty ("track", a.track.isNotEmpty() ? a.track : juce::String ("guitar + bass tracks"));
             x->setProperty ("why", a.why);
             adds.add (juce::var (x));
@@ -1744,7 +1744,7 @@ juce::var MasterProcessor::linkReport() const
     for (auto& t : trackStatus())
     {
         auto* x = new juce::DynamicObject();
-        x->setProperty ("track", t.name); x->setProperty ("plugin", mst::plugDisplayName (t.kind)); x->setProperty ("role", t.role);
+        x->setProperty ("track", t.name); x->setProperty ("plugin", mst::trackPlugName (t.kind)); x->setProperty ("role", t.role);
         x->setProperty ("linked", t.linked); x->setProperty ("planned", t.planned); x->setProperty ("summary", t.summary);
         trk.add (juce::var (x));
     }
@@ -1808,7 +1808,7 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
         if (isWaitingForServants()) { finish ("Already prescribing: waiting for the Servants to finish."); return; }
         if (nextStepName() == "PLAY YOUR SONG")
         {
-            finish ("Play the song first: The Master needs at least 20 seconds of it (the whole song is best), with The Servant on every track listening along.");
+            finish ("Play the song first: Mix Bus needs at least 20 seconds of it (the whole song is best), with The Servant on every track listening along.");
             return;
         }
         requestPrescribe (finish);
@@ -1841,7 +1841,7 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
         int n = 0;
         for (auto& t : chainPlan.tracks)
             if (t.kind == "servant" && std::abs (t.faderDb) > 0.01f && (names.empty() || names.count (t.name) > 0)) { fadersMoved.insert (t.id); ++n; }
-        chainLog.push_back ({ "Overlord", "BALANCE: " + juce::String (n) + " fader" + (n == 1 ? "" : "s") + " set in the mixer", "Levels first: Overlord moved the faders The Master asked for, before anything else was applied.", true });
+        chainLog.push_back ({ "Overlord", "BALANCE: " + juce::String (n) + " fader" + (n == 1 ? "" : "s") + " set in the mixer", "Levels first: Overlord moved the faders Mix Bus asked for, before anything else was applied.", true });
         finish ({});
     }
     else if (cmd == "polish")
@@ -1859,7 +1859,7 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
             }
         if (isWaitingForServants()) { finish ("Busy: waiting for the Servants to finish."); return; }
         chainLog.push_back ({ "Overlord", "POLISH: " + juce::String (polishLocks.size()) + " control" + (polishLocks.size() == 1 ? "" : "s") + " kept as you set them",
-                              "Your fine-tuning after the mix. The Master plans the rest around it.", true });
+                              "Your fine-tuning after the mix. Mix Bus plans the rest around it.", true });
         requestUpdate (finish);
     }
     else if (cmd == "measure-again") { resetAnalysis(); finish ({}); }
