@@ -70,7 +70,7 @@ class Peer:
             extra = {k: v for k, v in (self.extra or {}).items()
                      if k not in ("track", "role") and v not in ("", None)
                      and (isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) < 300)
-                          or k in ("noise", "sib"))}
+                          or k in ("noise", "sib", "input"))}
             if extra:
                 out["status"] = extra
         return out

@@ -15,7 +15,7 @@ from pathlib import Path
 import anyio
 from pydantic import Field
 
-from . import __version__, analysis, cdlink, config, export, mixflow, studio_app
+from . import __version__, analysis, cdlink, config, export, gainstage, mixflow, studio_app
 from .mcu import BUTTONS, MASTER, MCUSurface
 from .midi_port import MidiLink
 from .mixer import Mixer
@@ -313,7 +313,7 @@ def build_server():
         "Change a Castle Danger plugin's settings, exactly as if its knobs were turned (undo and automation work). "
         "target: track name (for The Servant), plugin name if only one is open, or the id from linked_plugins. "
         "params: {param_id: value in real units}. The Servant: hpf 20-400 Hz (20 = off), lpf 2000-20000 Hz "
-        "(20000 = off), t1..t6 + f/g/q tone EQ bands (e.g. t1g gain -12..12 dB, t1f Hz, t1q 0.3-6), trim -24..12 dB, "
+        "(20000 = off), t1..t6 + f/g/q tone EQ bands (e.g. t1g gain -12..12 dB, t1f Hz, t1q 0.3-6), trim -24..12 dB, input -24..24 dB (gain before everything), "
         "compOn 0/1, comp 0-100 %, compStyle 0-4, deessOn 0/1, deess 0-100, deessHz, transOn 0/1, transAtk/transSus "
         "-100..100, amount 0-150 %. Settings the plugin keeps locked (REBEL, LOCK) are left alone and reported. "
         "Ask the user before changing their plugins, and say what you changed."))
@@ -324,6 +324,39 @@ def build_server():
         if not params:
             raise ValueError("give at least one parameter")
         return cd.set_params(target, params, note=note or "Set by Overlord")
+
+    @app.tool(description=(
+        "GAIN STAGE: every track reaches its plugins at an even level, using The Servant's INPUT gain (Servant 0.12+; "
+        "plain gain, no change to the sound). Each Servant measures its raw recording before INPUT; sustained parts are "
+        "staged to target_db average (default -18 dBFS), drums (role Kick/Snare/Drums) by their hits to drum_hits_db "
+        "(default -10 dBFS peak), and no track's loudest peak goes above -3 dBFS. The Servants must have heard the song "
+        "(play it through or bounce first). Do it BEFORE the mix (before PRESCRIBE / mix_it): afterwards it changes the "
+        "balance. The Servant should be in each track's first insert slot. apply=false shows the plan; apply=true sets "
+        "INPUT on every Servant in it. Show the plan and get the user's OK before apply=true."))
+    @_blocking
+    def gain_stage(apply: bool = False, target_db: float = gainstage.TARGET_DB,
+                   drum_hits_db: float = gainstage.DRUM_HITS_DB) -> dict:
+        if cd is None:
+            raise RuntimeError("Castle Danger Link is off")
+        servants = gainstage.servants_from_link(cd)
+        if not servants:
+            raise RuntimeError("no Servants are reporting on Castle Danger Link")
+        result = gainstage.plan(servants, target_db, drum_hits_db)
+        if apply:
+            done, failed = [], []
+            for m in result["moves"]:
+                try:
+                    r = cd.set_params(m["id"], {"input": m["input_db"]}, note="GAIN STAGE by Overlord")
+                    (done if "input" in r.get("changed", []) else failed).append(
+                        {"track": m["track"], "input_db": m["input_db"], **({"note": r["note"]} if r.get("note") else {})})
+                except Exception as e:  # keep going: one stuck plugin shouldn't stop the rest
+                    failed.append({"track": m["track"], "error": str(e)})
+            result["applied"] = done
+            if failed:
+                result["not_applied"] = failed
+            result["next"] = ("Play the song through (or bounce) so The Master and the Servants hear the staged tracks, "
+                              "then PRESCRIBE / mix_it.")
+        return result
 
     @app.tool(description=(
         "The Master's report (needs The Master 1.18+ on the master bus): stage and next step "

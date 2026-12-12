@@ -175,6 +175,23 @@ The tests use a pretend Studio Pro (`tests/fake_host.py`), so they run anywhere.
 
 Bugs: the bug tracker on [castledangermusic.com](https://castledangermusic.com).
 
+## GAIN STAGE: an even input level on every track (Overlord only)
+
+Before the mix, `gain_stage` sets The Servant's INPUT gain (The Servant 0.12+) so every track reaches its
+plugins at the same level. Studio Pro doesn't show a channel's Input Gain to a Mackie surface, so Overlord
+uses The Servant instead: put it in each track's **first insert slot** and INPUT comes before every other plugin.
+INPUT is plain gain in 32-bit float, so the sound doesn't change.
+
+1. Play the song through (or bounce it) so every Servant hears its track.
+2. `gain_stage` shows the plan. Each Servant measures its raw recording *before* INPUT, so staging again gives
+   the same answer.
+   - Sustained parts (vocals, guitars, bass, keys) are staged by their average level while playing: -18 dBFS.
+   - Drums (role Kick, Snare or Drums) are staged by their hits: -10 dBFS.
+   - No track's loudest peak is pushed above -3 dBFS.
+3. `gain_stage(apply=true)` sets INPUT on every Servant in the plan. Then play or bounce again and start the mix.
+
+Stage before PRESCRIBE / `mix_it`: staging after a mix changes the balance.
+
 ## POLISH: fine-tune after the mix (Overlord only)
 
 After `mix_it` is done:
