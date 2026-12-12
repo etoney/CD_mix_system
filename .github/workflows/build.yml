@@ -14,6 +14,11 @@ on:
 permissions:
   contents: write
 
+# a newer push to the same branch replaces a run still going (a publish run is never cancelled)
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
+  cancel-in-progress: true
+
 env:
   PLUGINS: Guitar Vocals Drums Bass MixBus
   DSP_TESTS: guitar vocals drums bass

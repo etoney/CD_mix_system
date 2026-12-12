@@ -10,6 +10,7 @@ DATA="$HOME/Library/Application Support/Castle Danger/Overlord"
 export UV_PROJECT_ENVIRONMENT="$DATA/venv"
 export UV_PYTHON_INSTALL_DIR="$DATA/python"
 export UV_CACHE_DIR="$DATA/cache"
+export UV_PYTHON_BIN_DIR="$DATA/python-bin"     # keeps python3.12 links out of ~/.local/bin
 export UV_PYTHON_PREFERENCE=only-managed        # its own Python: never the system's, never a stub that asks for Xcode tools
 export UV_NO_PROGRESS=1
 mkdir -p "$DATA"
