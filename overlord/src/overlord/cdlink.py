@@ -11,6 +11,10 @@ docs/link-protocol.md.
               built in. Asked with master-query, driven with master-command.
   track plugins (Vocals, Guitar, Drums, Bass, Keys) kind "servant", extra.chain
               names which; they report what their track sends to the mix.
+  Castle Danger DAW  kind "daw": the DAW itself. Driven with daw-command
+              {request, command, args}, answered with daw-result
+              {request, command, ok, error?, result}. Not a plugin: it is kept
+              apart from plugins().
 
 Overlord joins as a client only (it never becomes the hub) with kind
 "overlord". It never sends "status", so Mix Bus never counts it as a plugin.
@@ -98,6 +102,8 @@ class CDLink:
         # the OVERLORD panel in Mix Bus: what Overlord is doing (sent every 2 s), and its APPROVE / STOP buttons
         self.panel_status: dict = {"state": "idle"}
         self.on_action = None          # callable(action: str) for "approve" / "stop" from the panel
+        self.daw: Peer | None = None   # the Castle Danger DAW, when it's open
+        self.daw_replies: dict[str, dict] = {}   # daw-result by request id
         self._beat: threading.Thread | None = None
 
     # ------------------------------------------------------------ lifecycle
@@ -198,6 +204,22 @@ class CDLink:
             if self.on_action is not None:
                 threading.Thread(target=self.on_action, args=(str(m.get("action", "")),), daemon=True).start()
             return
+        if kind == "daw":
+            with self.lock:
+                if mtype == "daw-result" and to == self.id:
+                    self.daw_replies[str(m.get("request", ""))] = m
+                elif mtype == "status":
+                    p = self.daw if self.daw is not None and self.daw.id == pid else Peer(pid, kind)
+                    p.seen = time.time()
+                    p.name = m.get("name", p.name)
+                    p.version = m.get("version", p.version)
+                    if isinstance(m.get("extra"), dict):
+                        p.extra = m["extra"]
+                    self.daw = p
+                elif mtype == "bye" and self.daw is not None and self.daw.id == pid:
+                    self.daw = None
+                self.changed.notify_all()
+            return
         with self.lock:
             if mtype in ("master-report", "master-result") and to == self.id:
                 self.master_replies[mtype] = m
@@ -285,6 +307,37 @@ class CDLink:
     # ------------------------------------------------------------- Mix Bus
     MASTER_COMMANDS = ("prescribe", "update", "apply", "refine", "measure-again", "start-over", "genre", "output", "listen",
                        "make-profile", "faders-done", "polish", "set-stage", "next")
+
+    # ------------------------------------------------------------ the DAW
+    def daw_peer(self, wait: float = 1.5) -> Peer:
+        """The Castle Danger DAW on the link (it says hello every second)."""
+        end = time.time() + wait
+        with self.lock:
+            while time.time() < end:
+                if self.daw is not None and time.time() - self.daw.seen < STALE_S:
+                    return self.daw
+                self.changed.wait(timeout=0.1)
+            if self.daw is not None and time.time() - self.daw.seen < STALE_S:
+                return self.daw
+        if not self.connected:
+            raise LookupError("Castle Danger DAW isn't open (nothing is listening on the Castle Danger Link).")
+        raise LookupError("Castle Danger DAW isn't open.")
+
+    def daw_command(self, command: str, timeout: float = 30.0, **args) -> dict:
+        """Run one DAW command and return its result. Raises RuntimeError with the DAW's reason if it fails."""
+        daw = self.daw_peer()
+        req = uuid.uuid4().hex[:10]
+        self.send({"type": "daw-command", "request": req, "command": command, "args": args}, to=daw.id)
+        end = time.time() + timeout
+        with self.lock:
+            while req not in self.daw_replies and time.time() < end:
+                self.changed.wait(timeout=0.1)
+            reply = self.daw_replies.pop(req, None)
+        if reply is None:
+            raise TimeoutError(f"Castle Danger DAW didn't answer '{command}' in {timeout:.0f} s.")
+        if not reply.get("ok"):
+            raise RuntimeError(str(reply.get("error") or f"'{command}' failed"))
+        return reply.get("result") or {}
 
     def _master(self) -> Peer:
         masters = [p for p in self.plugins() if p.kind == "master"]

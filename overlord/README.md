@@ -128,6 +128,14 @@ adjust them (tracks it can't tell apart on the surface, or whose volume is autom
 on its track plugin's MIX TRIM instead). Then it APPLYs, bounces, REFINEs, bounces the final mix and shows you how close it got to
 your references, range by range. Nothing changes in your plugins before you say go.
 
+### Castle Danger DAW
+
+When Castle Danger's own DAW (cd_daw) is open, Overlord runs it directly over Castle Danger Link:
+no Mackie surface, no menus, no waiting for bounces. Ask "load the stems in ~/Music/Song and mix them":
+Claude adds the stems, lines them up, sets levels and pans, exports the mix in seconds and measures it
+against your references. Each change is one undo step in the DAW, and you watch it happen. Tools:
+`daw_session`, `daw_add_stems`, `daw_edit`, `daw_undo`, `daw_transport`, `daw_render`, `daw_file`.
+
 ### Asking for anything
 
 Some things to ask Claude:

@@ -19,6 +19,7 @@ Overlord's side is `overlord/src/overlord/cdlink.py`. Change them together, and 
 | `servant` | **Vocals, Guitar, Drums, Bass, Keys** | `extra.chain` says which (`"vocals"`, `"guitar"`...); `name` is its display name |
 | `overlord` | **Overlord** | a client only: it never becomes the hub and never sends `status` |
 | `testhost` | the end-to-end test hosts | test only (`shared/LinkHost.h`) |
+| `daw` | **Castle Danger DAW** (repo cd_daw) | the DAW itself; not a plugin (Overlord keeps it apart from the plugin list) |
 
 The kind `servant` is historical: Mix Bus plans every track plugin the way it planned The Servant, so the track
 plugins speak The Servant's language.
@@ -100,3 +101,29 @@ What used to be "add Dead Air / Flatliner / Low Blow / The Freak / Cutthroat / D
 that's already there: a noise gate on Guitar (`gateOn`, `gateThr`, `gateRange`) or Drums, `harmonics` on Bass,
 `clip` on Drums, the Vocals LEVELER, Bass's KICK SPACE, Mix Bus's DYNAMIC EQ. Afterlife is an optional note. Only
 a track with no track plugin at all is still asked for.
+
+## Castle Danger DAW messages
+
+The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status` every second
+(`name` "Castle Danger DAW", `version`, `extra` {file, tracks, length, playing}) and answers `hello`.
+
+- `daw-command` {request, command, args} from Overlord → `daw-result` {request, command, ok, error?, result}
+  to the sender. Every command that changes the session is one undo step.
+
+| command | args | result |
+|---|---|---|
+| `session` | | the whole session: tracks {number, id, name, volume_db, pan, mute, solo, heard, clips [{id, name, file, start, end, length, offset}]}, file, saved, length, playhead, playing |
+| `add-stems` | paths (files or folders) or path, start | each file on its own new track |
+| `add-clip` | track, path, start | one file onto a track |
+| `move-clip` / `nudge-clip` | clip (id or name; or track for its only clip), start / ms or seconds | the clip's new place |
+| `clip-to-track` | clip, track | |
+| `set-track` | track, volume_db or change_db, pan (-1..1), mute, solo, name | the track's settings |
+| `delete-clip` / `delete-track` | clip / track | |
+| `batch` | steps [{command, ...args}] | all of them as ONE undo step |
+| `undo` / `redo` | | the session after |
+| `transport` | action (play, stop, start, position), position | playhead, playing |
+| `render` | path?, bits (16, 24, 32 float) | path, seconds, render_seconds, peak_db, rms_db |
+| `new` / `open` {path} / `save` {path?} | | |
+
+Tracks are named by number (1 = top), id, or name (exact, or a unique part). Changing a result returns
+`{result, session}`; `batch` returns `{results, session}`.

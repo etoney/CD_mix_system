@@ -24,7 +24,18 @@ logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="overlord %(le
 log = logging.getLogger("overlord")
 
 INSTRUCTIONS = """\
-Overlord runs the Castle Danger Mix System in Fender Studio Pro: it drives the
+CASTLE DANGER DAW (Castle Danger's own DAW): when it's open, use the daw_* tools.
+They reach everything directly: no Mackie surface, no menus, no waiting for a
+bounce. daw_session shows every track (number, name, level, pan, mute, solo)
+and every clip (id, file, start/end in seconds). daw_add_stems puts files or a
+folder in, one track each at 0:00. daw_edit makes changes (one undo step per
+call): move or nudge clips to line them up, set levels/pans/mutes/solos. daw_render
+exports the mix (faster than real time) and measures it, or compares it to a
+reference. daw_undo takes back your last change. The user watches the DAW while
+you work: say what you changed and why, and make small moves (1-2 dB) and
+re-render to check. Tracks: their number (1 = top) or name. Clips: id or name.
+
+Overlord also runs the Castle Danger Mix System in Fender Studio Pro: it drives the
 mixer through a virtual Mackie Control surface, drives Studio Pro's menus,
 bounces the song, measures audio, and talks to the Mix System plugins over
 Castle Danger Link. You cannot hear the audio: judge it with the analysis tools
@@ -146,6 +157,7 @@ def build_server():
             "settings_folder": str(config.data_dir()),
             "castle_danger_link": ("connected" if cd and cd.connected else (cd.last_error if cd else "off")),
             "castle_danger_plugins": len(cd.plugins()) if cd else 0,
+            "castle_danger_daw": (cd.daw.extra if cd and cd.daw is not None else None),
         }
 
     @app.tool(description="List the MIDI inputs and outputs on this computer (to troubleshoot the connection).")
@@ -613,6 +625,75 @@ def build_server():
         if not target:
             raise FileNotFoundError("no mix_path given and the bounce folder is empty")
         return analysis.compare(target, reference_path)
+
+    # ------------------------------------------------------- Castle Danger DAW
+    def _daw(command: str, timeout: float = 30.0, **args) -> dict:
+        if cd is None:
+            raise RuntimeError("Castle Danger Link is off")
+        return cd.daw_command(command, timeout=timeout, **{k: v for k, v in args.items() if v is not None})
+
+    @app.tool(description="Castle Danger DAW: the whole session. Tracks (number, id, name, volume_db, pan, mute, solo, heard) "
+                          "with their clips (id, name, file, start, end, length in seconds), the playhead, whether it's playing, "
+                          "the session file and length.")
+    @_blocking
+    def daw_session() -> dict:
+        return _daw("session")
+
+    @app.tool(description="Castle Danger DAW: add stems. Each audio file (WAV, AIFF, FLAC, MP3, OGG; folders are opened) gets "
+                          "its own new track, named after the file, starting at `start` seconds (0 = 0:00, the usual for stems).")
+    @_blocking
+    def daw_add_stems(paths: Annotated[list[str], Field(description="Audio files and/or folders (~ is fine)")],
+                      start: Annotated[float, Field(ge=0)] = 0.0) -> dict:
+        return _daw("add-stems", paths=paths, start=start)
+
+    @app.tool(description=(
+        "Castle Danger DAW: change the session. `changes` run in order as ONE undo step. Each is {command, ...}:\n"
+        "- move-clip {clip, start}  (seconds; clip = id or name, or give track for a track's only clip)\n"
+        "- nudge-clip {clip, ms}  (or seconds; negative = earlier)\n"
+        "- clip-to-track {clip, track}\n"
+        "- set-track {track, volume_db | change_db, pan (-1 left..1 right), mute, solo, name}\n"
+        "- add-clip {track, path, start}  (one file onto an existing track)\n"
+        "- add-stems {paths, start}\n"
+        "- delete-clip {clip}, delete-track {track}\n"
+        "track = its number (1 = top), name (a part is fine if it's unique) or id. Returns each result and the session."))
+    @_blocking
+    def daw_edit(changes: Annotated[list[dict], Field(description="e.g. [{\"command\": \"set-track\", \"track\": \"Bass\", \"change_db\": -1.5}]")]) -> dict:
+        if not changes:
+            raise ValueError("give at least one change")
+        return _daw("batch", steps=changes)
+
+    @app.tool(description="Castle Danger DAW: take back your last daw_edit (or the user's last change), or put it back with redo=true.")
+    @_blocking
+    def daw_undo(redo: bool = False) -> dict:
+        return _daw("redo" if redo else "undo")
+
+    @app.tool(description="Castle Danger DAW: play, stop, 'start' (stop and back to 0:00), or move the playhead (position, seconds).")
+    @_blocking
+    def daw_transport(action: Literal["play", "stop", "start", "position"] = "position",
+                      position: Annotated[float | None, Field(ge=0)] = None) -> dict:
+        return _daw("transport", action=action, position=position)
+
+    @app.tool(description="Castle Danger DAW: export the mix (every track as heard: levels, pans, mutes, solos) to a WAV, faster "
+                          "than real time, and measure it. Give reference_path to compare it to a reference song instead "
+                          "(loudness-matched, like compare_to_reference). Without path it goes to the bounce folder.")
+    @_blocking
+    def daw_render(path: str | None = None, reference_path: str | None = None, analyze: bool = True,
+                   bits: Literal[16, 24, 32] = 24) -> dict:
+        r = _daw("render", timeout=600.0, path=path, bits=bits)
+        out = {"render": r}
+        if reference_path:
+            out["comparison"] = analysis.compare(r["path"], reference_path)
+        elif analyze:
+            out["analysis"] = analysis.analyze_file(r["path"])
+        return out
+
+    @app.tool(description="Castle Danger DAW: a new empty session, open a .cdsession, or save (path optional once it has a file). "
+                          "Ask before new or open if the session has unsaved changes (daw_session 'saved').")
+    @_blocking
+    def daw_file(action: Literal["new", "open", "save"], path: str | None = None) -> dict:
+        if action == "open" and not path:
+            raise ValueError("give the path of a .cdsession to open")
+        return _daw(action, path=path)
 
     @app.tool(description="Analyze a folder of stems: each stem's loudness and peak, its level relative to the sum, its main frequency band, and which stems compete in the same band.")
     @_blocking
