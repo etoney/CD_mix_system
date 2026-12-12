@@ -304,10 +304,9 @@ MY PROFILES  (your own, from songs you pick)
   closest genre; with three or more it comes from how much your songs vary.
 
   Where the folders are:
-    macOS:   ~/Library/Application Support/Castle Danger/The Master/
+    macOS:   ~/Library/Application Support/Castle Danger/Mix Bus/
              Profiles/My Profiles/<name>/
-    Windows: %APPDATA%\Castle Danger\The Master\Profiles\My Profiles\<name>\
-    (the same folder The Master uses, so your profiles work in both)
+    Windows: %APPDATA%\Castle Danger\Mix Bus\Profiles\My Profiles\<name>\
 
   Pick one from MY PROFILES. It works everywhere a genre does: the report,
   the prescription for your plugins. AUTO also

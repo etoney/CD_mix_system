@@ -50,6 +50,7 @@ APVTS::ParameterLayout KrakenProcessor::createLayout()
     add ("mix", "Mix", 0, 1, 1, 0, "%");
     add ("outputDb", "Output", -24, 24, 0, 0, "dB");
     sw ("delta", "Delta", false);
+    mixfit::addParams (ps, { "Rhythm Guitar", "Lead Guitar" });
     return { ps.begin(), ps.end() };
 }
 
@@ -58,6 +59,29 @@ KrakenProcessor::KrakenProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "GUITAR", createLayout())
 {
+    mixfit::TrackLink::Spec spec;
+    spec.chain = "guitar"; spec.displayName = "Guitar"; spec.roles = { "Rhythm Guitar", "Lead Guitar" };
+    // Mix Bus plans COMP as it would on The Servant: here it's the GLUE. An OFF from Mix Bus leaves your GLUE alone.
+    spec.toNative = [] (juce::DynamicObject& p, juce::AudioProcessorValueTreeState&)
+    {
+        if (mixfit::num (p, "compOn", 0.0) > 0.5 && p.hasProperty ("comp"))
+        { p.setProperty ("glueOn", 1.0); p.setProperty ("glue", juce::jlimit (0.0, 1.0, mixfit::num (p, "comp", 0.0) / 100.0)); }
+    };
+    spec.toServant = [] (juce::DynamicObject& p, juce::AudioProcessorValueTreeState& s)
+    {
+        auto v = [&s] (const char* id) { return (double) s.getRawParameterValue (id)->load(); };
+        p.setProperty ("compOn", v ("glueOn")); p.setProperty ("comp", v ("glue") * 100.0);
+        p.setProperty ("deessOn", 0.0);
+        p.setProperty ("lpf", v ("highCutOn") > 0.5 ? v ("highCut") : 20000.0);   // nothing above it is worth boosting
+    };
+    spec.servantName = [] (const juce::String& id) -> juce::String
+    {
+        if (id == "glueOn") return "compOn";
+        if (id == "glue") return "comp";
+        return id;
+    };
+    spec.sibHz = [] { return 6500.0f; };
+    mix = std::make_unique<mixfit::TrackLink> (apvts, spec, JucePlugin_VersionString);
 }
 
 bool KrakenProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -71,6 +95,7 @@ void KrakenProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (readParams());
+    mix->prepare (sampleRate);
     setLatencySamples (engine.latency());
 }
 
@@ -100,7 +125,9 @@ void KrakenProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (oracleResetRequest.exchange (false)) engine.resetOracle();
     engine.setParams (readParams());
     float* chans[2] = { buffer.getWritePointer (0), buffer.getWritePointer (numCh > 1 ? 1 : 0) };
+    mix->measureIn (chans[0], numCh > 1 ? chans[1] : nullptr, n);   // the raw recording, before INPUT
     engine.process (chans, numCh, n);
+    mix->fitAndMeasureOut (chans, numCh, n);                         // MIX FIT, then what goes to the mix
 }
 
 //==============================================================================
@@ -182,6 +209,7 @@ void KrakenProcessor::applyPresetValues (const std::map<juce::String, float>& va
         {
             const auto id = rp->getParameterID();
             if (id == "inputDb" || id == "outputDb") continue;   // keep the user's gain staging
+            if (mixfit::isMixParam (id)) continue;               // and what Mix Bus set for this mix
             const auto it = values.find (id);
             setParamFromPreset (*rp, it != values.end() ? it->second : rp->convertFrom0to1 (rp->getDefaultValue()));
         }
@@ -219,7 +247,7 @@ bool KrakenProcessor::saveUserPreset (const juce::String& rawName)
     xml.setAttribute ("name", name);
     xml.setAttribute ("pluginVersion", JucePlugin_VersionString);
     for (auto* prm : getParameters())
-        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm); rp != nullptr && ! mixfit::isMixParam (rp->getParameterID()))
         {
             auto* e = xml.createNewChildElement ("PARAM");
             e->setAttribute ("id", rp->getParameterID());

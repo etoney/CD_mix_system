@@ -348,6 +348,7 @@ public:
         : apvts (state), ids (std::move (paramIds)), name (displayName), ver (version),
           endpoint (kind, [this] (const juce::var& m) { handle (m); })
     {
+        ids.addIfNotAlreadyThere ("rebel");   // REBEL: The Master hands off (it sees the switch, never your other settings change)
         startTimerHz (4);
     }
     ~PluginLink() override { stopTimer(); }
@@ -357,23 +358,32 @@ public:
     std::function<void (const juce::StringArray& changed)> onSetByMaster;
     std::function<void()> onBeforeSet;                        // e.g. so the plugin doesn't mark these as user overrides
     std::function<void (const juce::var& msg)> onOtherMessage; // anything that isn't hello / set
-    std::function<void (juce::DynamicObject& params)> filterSet; // drop what the plugin keeps locked
+    std::function<void (juce::DynamicObject& params)> filterSet; // drop what the plugin keeps locked (or translate it)
+    std::function<void (juce::DynamicObject& params)> decorateParams;   // add what the plugin reports under other names
+    std::function<juce::String (const juce::String& id)> reportName;    // a changed control, under the name it was sent as
     void sendStatusNow() { sendStatus ("*"); }                  // e.g. right after it finished something The Master waits for
 
     bool masterNearby() const { return lastMasterMs > 0 && juce::Time::getMillisecondCounter() - lastMasterMs < 3000; }
     juce::String getLastNote() const { return lastNote; }
     juce::uint32 getLastNoteTime() const { return lastNoteMs; }
     const juce::String& getId() const { return endpoint.getId(); }
+    bool isRebel() const { auto* rp = apvts.getParameter ("rebel"); return rp != nullptr && rp->getValue() > 0.5f; }
 
 private:
     void timerCallback() override { sendStatus ("*"); }
+    juce::var reportParams() const
+    {
+        auto v = paramsToVar (apvts, ids);
+        if (decorateParams) if (auto* o = v.getDynamicObject()) decorateParams (*o);
+        return v;
+    }
 
     void sendStatus (const juce::String& to)
     {
         auto m = Endpoint::makeMessage ("status");
         m->setProperty ("name", name);
         m->setProperty ("version", ver);
-        m->setProperty ("params", paramsToVar (apvts, ids));
+        m->setProperty ("params", reportParams());
         m->setProperty ("env", env.toVar());
         if (extraStatus) m->setProperty ("extra", extraStatus());
         endpoint.send (m, to);
@@ -387,8 +397,21 @@ private:
         if (type == "hello") sendStatus (from);
         else if (type == "set")
         {
-            if (onBeforeSet) onBeforeSet();
             auto params = m.getProperty ("params", {});
+            if (isRebel())
+            {
+                // REBEL: nothing The Master sends changes this plugin (only REBEL itself can be set)
+                auto* keep = new juce::DynamicObject();
+                if (auto* o = params.getDynamicObject(); o != nullptr && o->hasProperty ("rebel")) keep->setProperty ("rebel", o->getProperty ("rebel"));
+                applySet (apvts, juce::var (keep));
+                auto r = Endpoint::makeMessage ("applied");
+                r->setProperty ("params", reportParams());
+                r->setProperty ("changed", "");
+                r->setProperty ("rebel", true);
+                endpoint.send (r, from);
+                return;
+            }
+            if (onBeforeSet) onBeforeSet();
             if (filterSet)
                 if (auto* o = params.getDynamicObject())
                 {
@@ -396,12 +419,13 @@ private:
                     filterSet (*copy);
                     params = juce::var (copy.release());
                 }
-            const auto changed = applySet (apvts, params);
+            auto changed = applySet (apvts, params);
+            if (reportName) { juce::StringArray named; for (auto& c : changed) named.addIfNotAlreadyThere (reportName (c)); changed = named; }
             lastNote = m.getProperty ("note", "").toString();
             lastNoteMs = juce::Time::getMillisecondCounter();
             if (onSetByMaster) onSetByMaster (changed);
             auto r = Endpoint::makeMessage ("applied");
-            r->setProperty ("params", paramsToVar (apvts, ids));
+            r->setProperty ("params", reportParams());
             r->setProperty ("changed", changed.joinIntoString (","));
             endpoint.send (r, from);
         }

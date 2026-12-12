@@ -151,3 +151,25 @@ PRESETS
   is on castledangermusic.com. Click it to open the download page.
 
 ===============================================================================
+
+
+-------------------------------------------------------------------------------
+MIX BUS (the Castle Danger Mix System)
+-------------------------------------------------------------------------------
+With Mix Bus on your master channel, Guitar links to it by itself (on your
+computer, nothing goes online). Mix Bus hears what this track sends to the
+mix and plans it with the rest of the song:
+
+  INPUT      gain staging, so the track reaches the chain at the right level
+  MIX FIT    up to six broad EQ moves that fit the track into this mix, and
+             MIX TRIM for its level. MIX FIT is the last thing in the chain.
+             It's Mix Bus's part: your own SCULPT and the rest stay yours.
+  COMP       when Mix Bus wants the track more even, it sets the GLUE.
+             Mix Bus never switches them off.
+
+  ROLE       AUTO reads the DAW's track name ("Lead Vox", "BGV 2", "Rythm
+             Gtr L"...). Or pick RHYTHM GUITAR or LEAD GUITAR by hand.
+  REBEL      on: Mix Bus keeps its hands off this plugin. It still hears
+             the track and plans the rest of the mix around it.
+
+Presets never change ROLE, REBEL or what Mix Bus set, and don't save them.

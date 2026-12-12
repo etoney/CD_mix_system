@@ -247,7 +247,7 @@ public:
        #if JUCE_MAC
         base = base.getChildFile ("Application Support");
        #endif
-        return base.getChildFile ("Castle Danger").getChildFile ("The Master").getChildFile ("Profiles");   // shared with The Master, so your profiles work in both
+        return base.getChildFile ("Castle Danger").getChildFile ("Mix Bus").getChildFile ("Profiles");
     }
     static juce::File getUserPackFile() { return getProfilesFolder().getChildFile ("profiles.json"); }
 

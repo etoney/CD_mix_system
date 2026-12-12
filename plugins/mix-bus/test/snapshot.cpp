@@ -1351,7 +1351,12 @@ int main (int argc, char** argv)
             return juce::var (o);
         };
         auto gtrX = [&] { return servantExtra ("Rhythm Gtr", "Rhythm", { 0.001, 0.01, 0.05, 0.08, 0.04, 0.02, 0.01, 0.003, 0.001, 0.0005 }); };
-        auto voxX = [&] { return servantExtra ("Lead Vox", "Lead", { 0.0, 0.0005, 0.003, 0.006, 0.008, 0.009, 0.006, 0.002, 0.001, 0.0005 }); };
+        auto voxX = [&]   // the lead vocal is a Mix System Vocals plugin (it speaks The Servant's language, with chain "vocals")
+        {
+            auto v = servantExtra ("Lead Vox", "Lead", { 0.0, 0.0005, 0.003, 0.006, 0.008, 0.009, 0.006, 0.002, 0.001, 0.0005 });
+            if (auto* o = v.getDynamicObject()) o->setProperty ("chain", "vocals");
+            return v;
+        };
         auto plainExtra = [] (std::initializer_list<std::pair<const char*, juce::var>> kv) { auto* o = new juce::DynamicObject(); for (auto& [k, v] : kv) o->setProperty (k, v); return juce::var (o); };
         const auto bkzX = plainExtra ({ { "track", "Rhythm Gtr" }, { "floorDb", -64.0 }, { "playDb", -18.0 }, { "seconds", 30.0 }, { "learned", true } });
         const auto fltX = plainExtra ({ { "track", "" }, { "p10", -36.0 }, { "p50", -21.0 }, { "p90", -13.0 }, { "floorDb", -72.0 }, { "seconds", 40.0 } });   // no track name: found by its fingerprint
@@ -1512,14 +1517,19 @@ int main (int argc, char** argv)
             check (frk.sets == 1 && std::abs (frk.params["b1d"] - cp.step ("freak")->params.at ("b1d")) < 0.01 && frk.params.count ("b6on") && freakNotes == 1 && freakNote0.isNotEmpty(),
                    "The Freak received its bands and the reason for each (" + freakNote0 + ")");
         bool confirmed = true; int n = 0;
-        int servantEntries = 0, helperEntries = 0;
+        int servantEntries = 0, helperEntries = 0, vocalsEntries = 0;
         for (auto& e : p.getLog())
         {
             if (e.plugin != "Mix Bus") { confirmed = confirmed && e.confirmed; ++n; }
-            if (e.plugin == "The Servant") ++servantEntries;
+            if (e.plugin == "The Servant" || e.plugin == "Vocals") ++servantEntries;
+            if (e.plugin == "Vocals") ++vocalsEntries;
             if ((e.plugin == "Dead Air" || e.plugin == "Flatliner") && e.detail.isNotEmpty()) ++helperEntries;
         }
         check (servantEntries == 2 && helperEntries == 2, "the log has an entry per track plugin, each with its reasons");
+        {
+            bool shown = false; for (auto& t : p.trackStatus()) if (t.name == "Lead Vox" && t.display == "Vocals") shown = true;
+            check (vocalsEntries == 1 && shown, "a Mix System track plugin shows by its own name (Vocals), in the log and YOUR TRACKS");
+        }
         check (n > 5 && confirmed, juce::String::formatted ("the log explains every change and shows both plugins confirmed (%d entries)", n));
         bool fromShown = false;
         for (auto& e : p.getLog()) if (e.plugin == "Glue" && e.title.startsWith ("OUTPUT  0.0 > ")) fromShown = true;

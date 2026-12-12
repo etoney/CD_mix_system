@@ -8,6 +8,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "voice_sim.h"
+#include "TrackLinkTest.h"
 
 static bool writePng (const juce::Image& img, const juce::File& f)
 {
@@ -105,6 +106,19 @@ int main (int argc, char** argv)
         check (other.apvts.getRawParameterValue ("lowCut")->load() == proc.apvts.getRawParameterValue ("lowCut")->load()
                && other.getCurrentPresetName() == "Lead", "state round trip");
         ed.reset();
+    }
+    {   // 5) Mix Bus: link, measurements, settings
+        SirenProcessor proc;
+        auto chk = [&] (bool ok, const juce::String& what) { check (ok, what.toRawUTF8()); };
+        mixfit::trackLinkChecks (proc, chk, { "vocals", "BGV 2", "Backing Vocals", "peaks", 0.01, "levelOn", "deEss" });
+        SirenProcessor lead; lead.mix->setTrackName ("Lead Vox");
+        check (lead.mix->roleName() == "Lead Vocal", "ROLE from the track name: Lead Vox is the lead vocal");
+        lead.apvts.getParameter ("role")->setValueNotifyingHost (lead.apvts.getParameter ("role")->convertTo0to1 (2.0f));
+        check (lead.mix->roleName() == "Backing Vocals", "ROLE set by hand wins over the track name");
+        lead.apvts.getParameter ("t3g")->setValueNotifyingHost (lead.apvts.getParameter ("t3g")->convertTo0to1 (-3.0f));
+        lead.loadProgram (1);
+        check (lead.mix->roleName() == "Backing Vocals" && std::abs (lead.apvts.getRawParameterValue ("t3g")->load() + 3.0f) < 0.02f,
+               "a preset never changes ROLE or what Mix Bus set (MIX FIT)");
     }
     std::printf ("%s\n", failures == 0 ? "ALL PASSED" : "FAILED");
     return failures == 0 ? 0 : 1;

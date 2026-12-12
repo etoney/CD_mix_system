@@ -8,6 +8,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "guitar_sim.h"
+#include "TrackLinkTest.h"
 
 static bool writePng (const juce::Image& img, const juce::File& f)
 {
@@ -93,6 +94,16 @@ int main (int argc, char** argv)
         check (other.apvts.getRawParameterValue ("lowCut")->load() == proc.apvts.getRawParameterValue ("lowCut")->load()
                && other.getCurrentPresetName() == "Rhythm", "state round trip");
         ed.reset();
+    }
+    {   // 5) Mix Bus: link, measurements, settings
+        KrakenProcessor proc;
+        auto chk = [&] (bool ok, const juce::String& what) { check (ok, what.toRawUTF8()); };
+        mixfit::trackLinkChecks (proc, chk, { "guitar", "Lead Gtr", "Lead Guitar", "glue", 0.01, "glueOn", {} });
+        KrakenProcessor rhy; rhy.mix->setTrackName ("Rythm GTR L");
+        check (rhy.mix->roleName() == "Rhythm Guitar", "ROLE from the track name: Rythm GTR L is a rhythm guitar");
+        rhy.apvts.getParameter ("t3g")->setValueNotifyingHost (rhy.apvts.getParameter ("t3g")->convertTo0to1 (-3.0f));
+        rhy.loadProgram (1);
+        check (std::abs (rhy.apvts.getRawParameterValue ("t3g")->load() + 3.0f) < 0.02f, "a preset never changes what Mix Bus set (MIX FIT)");
     }
     std::printf ("%s\n", failures == 0 ? "ALL PASSED" : "FAILED");
     return failures == 0 ? 0 : 1;

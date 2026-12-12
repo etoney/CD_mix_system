@@ -543,7 +543,7 @@ void MasterProcessor::setStateInformation (const void* data, int sizeInBytes)
             for (auto& c : chainPlan.changes)
                 chainLog.push_back ({ mst::plugDisplayName (c.plugin), c.label, c.why, chainStage >= 2 });
             for (auto& t : chainPlan.tracks)
-                chainLog.push_back ({ mst::trackPlugName (t.kind), t.name + " (" + t.role + ")  " + t.summary(), t.why.joinIntoString ("\n"), chainStage >= 2, t.id });
+                chainLog.push_back ({ peerPluginName (t.id, t.kind), t.name + " (" + t.role + ")  " + t.summary(), t.why.joinIntoString ("\n"), chainStage >= 2, t.id });
             state.removeProperty ("analysis", nullptr);
             state.removeProperty ("autoFix", nullptr);
             state.removeProperty ("chainPlan", nullptr);
@@ -652,6 +652,16 @@ void MasterProcessor::mergeEnv (std::map<juce::int64, float>& hist, const juce::
     while (hist.size() > 12000) hist.erase (hist.begin());   // keep the last 20 minutes
 }
 
+juce::String MasterProcessor::peerPluginName (const juce::String& id, const juce::String& kind) const
+{
+    if (auto it = peers.find (id); it != peers.end())
+    {
+        const auto chain = it->second.extra.getProperty ("chain", "").toString();
+        if (chain.isNotEmpty()) return chain.substring (0, 1).toUpperCase() + chain.substring (1);
+    }
+    return mst::trackPlugName (kind);
+}
+
 std::vector<MasterProcessor::TrackStatus> MasterProcessor::trackStatus() const
 {
     std::vector<TrackStatus> out;
@@ -660,6 +670,7 @@ std::vector<MasterProcessor::TrackStatus> MasterProcessor::trackStatus() const
     {
         TrackStatus s;
         s.peerId = t.id; s.kind = t.kind; s.name = t.name; s.role = t.role; s.share = t.share; s.summary = t.summary(); s.planned = true;
+        s.display = peerPluginName (t.id, t.kind);
         s.linked = peers.count (t.id) > 0;
         if (s.linked && t.kind == "servant") { const auto& ex = peers.at (t.id).extra; s.role = ex.getProperty ("role", s.role).toString(); }
         seen.insert (t.id);
@@ -670,6 +681,7 @@ std::vector<MasterProcessor::TrackStatus> MasterProcessor::trackStatus() const
         if (! isTrackPeer (id) || seen.count (id)) continue;
         TrackStatus s;
         s.peerId = id; s.kind = p.kind; s.linked = true;
+        s.display = peerPluginName (id, p.kind);
         s.name = p.extra.getProperty ("track", "").toString();
         if (s.name.isEmpty()) s.name = "(track name not given by the DAW)";
         s.role = p.kind == "servant" ? p.extra.getProperty ("role", "Other").toString() : (isInternal (id) ? mst::plugDisplayName (p.kind) : mst::trackPlugName (p.kind)).toUpperCase();
@@ -1361,7 +1373,7 @@ juce::String MasterProcessor::applyChain()
     for (auto& t : chainPlan.tracks)
     {
         const bool there = peers.count (t.id) > 0;
-        chainLog.push_back ({ mst::trackPlugName (t.kind), t.name + " (" + t.role + ")  " + (there ? t.summary() : juce::String ("NOT LINKED, SKIPPED")),
+        chainLog.push_back ({ peerPluginName (t.id, t.kind), t.name + " (" + t.role + ")  " + (there ? t.summary() : juce::String ("NOT LINKED, SKIPPED")),
                               t.why.joinIntoString ("\n"), false, t.id });
     }
     chainStage = 2;
@@ -1698,7 +1710,7 @@ juce::var MasterProcessor::linkReport() const
         for (auto& t : cp.tracks)
         {
             auto* x = new juce::DynamicObject();
-            x->setProperty ("plugin", mst::trackPlugName (t.kind)); x->setProperty ("track", t.name); x->setProperty ("role", t.role);
+            x->setProperty ("plugin", peerPluginName (t.id, t.kind)); x->setProperty ("track", t.name); x->setProperty ("role", t.role);
             if (t.share >= 0) x->setProperty ("share_of_mix", (double) t.share);
             x->setProperty ("summary", t.summary());
             x->setProperty ("settings", mapToVar (t.params));
@@ -1744,7 +1756,7 @@ juce::var MasterProcessor::linkReport() const
     for (auto& t : trackStatus())
     {
         auto* x = new juce::DynamicObject();
-        x->setProperty ("track", t.name); x->setProperty ("plugin", mst::trackPlugName (t.kind)); x->setProperty ("role", t.role);
+        x->setProperty ("track", t.name); x->setProperty ("plugin", (t.display.isNotEmpty() ? t.display : mst::trackPlugName (t.kind))); x->setProperty ("role", t.role);
         x->setProperty ("linked", t.linked); x->setProperty ("planned", t.planned); x->setProperty ("summary", t.summary);
         trk.add (juce::var (x));
     }

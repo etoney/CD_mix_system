@@ -574,7 +574,7 @@ void ChainView::rebuildTracks (const std::vector<mst::ChainPlan::TrackAdd>& adds
     {
         auto& row = rowFor (t.name);
         TrackChainList::Plug p;
-        p.kind = t.kind; p.name = mst::plugDisplayName (t.kind); p.order = plugOrder (t.kind);
+        p.kind = t.kind; p.name = t.display.isNotEmpty() ? t.display : mst::plugDisplayName (t.kind); p.order = plugOrder (t.kind);
         p.status = ! t.linked ? 3 : (t.planned ? 0 : 2);
         row.plugs.push_back (p);
         if (t.kind == "servant") row.role = t.role;

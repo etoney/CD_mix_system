@@ -134,8 +134,15 @@ public:
         bool rebel = false;          // REBEL on: The Master leaves it as you set it
     };
     struct LogEntry { juce::String plugin, title, detail; bool confirmed = false; juce::String peerId; };
-    struct TrackStatus { juce::String peerId, kind { "servant" }, name, role, summary; float share = -1; bool linked = false, planned = false; };
+    struct TrackStatus
+    {
+        juce::String peerId, kind { "servant" }, name, role, summary;
+        juce::String display;        // the plugin's name as shown: "Vocals" / "Guitar" for a Mix System track plugin
+        float share = -1; bool linked = false, planned = false;
+    };
     std::vector<TrackStatus> trackStatus() const;   // linked Servants, Dead Air plugins and Flatliners + what the prescription does to each
+    // a track plugin's name: a Mix System track plugin says what it is ("Vocals", "Guitar"); others by kind
+    juce::String peerPluginName (const juce::String& id, const juce::String& kind) const;
     static bool isTrackKind (const juce::String& k) { return k == "servant" || k == "buzzkill" || k == "flatliner" || k == "lowblow" || k == "afterlife"; }
     // a plugin sitting on a track: the track-only kinds, plus a Cutthroat or Dominatrix whose DAW track
     // name matches a Servant's track (on a drum track / the bass), as opposed to the master bus
