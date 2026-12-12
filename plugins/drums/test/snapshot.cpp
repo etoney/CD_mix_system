@@ -8,6 +8,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "drum_sim.h"
+#include "TrackLinkTest.h"
 
 static bool writePng (const juce::Image& img, const juce::File& f)
 {
@@ -106,6 +107,14 @@ int main (int argc, char** argv)
         proc.loadProgram ((int) makara::factoryPresets().size() - 1);   // Gentle Touch
         check (srcBefore == makara::kKick && proc.readParams().source == makara::kKick, "a preset without a SOURCE keeps the current one");
         ed.reset();
+    }
+    {   // 5) Mix Bus: link, measurements, settings
+        MakaraProcessor proc;
+        auto chk = [&] (bool ok, const juce::String& what) { check (ok, what.toRawUTF8()); };
+        mixfit::trackLinkChecks (proc, chk, { "drums", "Snare Top", "Snare", "glue", 0.01, "glueOn", {}, "attack" });
+        MakaraProcessor other; other.apvts.getParameter ("t3g")->setValueNotifyingHost (other.apvts.getParameter ("t3g")->convertTo0to1 (-3.0f));
+        other.loadProgram (1);
+        check (std::abs (other.apvts.getRawParameterValue ("t3g")->load() + 3.0f) < 0.02f, "a preset never changes what Mix Bus set (MIX FIT)");
     }
     std::printf ("%s\n", failures == 0 ? "ALL PASSED" : "FAILED");
     return failures == 0 ? 0 : 1;

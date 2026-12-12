@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "CDUpdate.h"
+#include "MixBusStrip.h"
 #include <array>
 
 // The rusty Castle Danger look, shared with Possessed
@@ -168,7 +169,8 @@ private:
     void showMessage (const juce::String& title, const juce::String& text);
 
     juce::TooltipWindow tooltipWindow { this, 500 };
-    cdupdate::Badge updateBadge { "siren", JucePlugin_VersionString, "https://castledangermusic.com/project/siren/#download" };
+    cdupdate::Badge updateBadge { "mix-vocals", JucePlugin_VersionString, "https://castledangermusic.com/vst/#mix-system-package" };   // the Mix System ships as one package
+    std::unique_ptr<mixfit::MixBusStrip> mixStrip;   // MIX BUS: link lamp, ROLE, what Mix Bus set here
 
     juce::Image background, logoImage;
     juce::Rectangle<int> beaconWell, logoArea, badgeArea, crestArea, presetArea, stripeArea, voiceArea, oracleArea, meterArea;

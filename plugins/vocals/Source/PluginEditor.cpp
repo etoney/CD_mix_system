@@ -761,12 +761,18 @@ SirenEditor::SirenEditor (SirenProcessor& p)
     refreshPresetBox();
 
     addChildComponent (updateBadge);
+    mixStrip = std::make_unique<mixfit::MixBusStrip> (proc.apvts, *proc.mix, juce::StringArray { "Lead Vocal", "Backing Vocals" },
+        mixfit::MixBusStrip::Look { [] (float sz) { return tex::stencil (sz); }, [] (float sz) { return tex::plainBold (sz); },
+                                    pal::signalHot, pal::paintDim, pal::paint, juce::Colour (0xff9aa86a) });
+    mixStrip->setLookAndFeel (&lnf);
+    addAndMakeVisible (*mixStrip);
     updateBadge.setFont (tex::stencil (13.0f));
     setSize (1400, 720);
     startTimerHz (30);
 }
 
-SirenEditor::~SirenEditor() { setLookAndFeel (nullptr); }
+SirenEditor::~SirenEditor() {
+    if (mixStrip != nullptr) mixStrip->setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
 
 juce::String SirenEditor::tipFor (const juce::String& id)
 {
@@ -887,6 +893,7 @@ void SirenEditor::resized()
     auto r = getLocalBounds().withTrimmedTop (130).reduced (12, 0).withTrimmedBottom (12);
     const int gap = 8, bandH = 24;
     bandAreas[0] = r.removeFromTop (bandH);
+    if (mixStrip != nullptr) mixStrip->setBounds (bandAreas[0].getRight() - 470, bandAreas[0].getY() + 3, 466, bandAreas[0].getHeight() - 3);
     auto top = r.removeFromTop (330);
     oracleArea = top.removeFromRight (400);
     top.removeFromRight (gap);
@@ -1078,9 +1085,10 @@ void SirenEditor::buildBackground()
             const float rx = sx + gs.getBoundingBox (0, -1, true).getWidth() + 16.0f, ry = ty + th * 0.5f + 1.0f;
             if (rx < band.getRight() - 20.0f)
             {
-                g.setColour (juce::Colours::black.withAlpha (0.7f)); g.drawLine (rx, ry, band.getRight(), ry, 2.0f);
-                g.setColour (pal::rust.withAlpha (0.7f));            g.drawLine (rx, ry + 1.5f, band.getRight(), ry + 1.5f, 1.0f);
-                rivet (band.getRight() - 4.0f, ry, 2.6f);
+                const float rEnd = i == 0 && mixStrip != nullptr ? (float) mixStrip->getX() - 10.0f : band.getRight();   // THE DEPTHS: up to the MIX BUS strip
+                g.setColour (juce::Colours::black.withAlpha (0.7f)); g.drawLine (rx, ry, rEnd, ry, 2.0f);
+                g.setColour (pal::rust.withAlpha (0.7f));            g.drawLine (rx, ry + 1.5f, rEnd, ry + 1.5f, 1.0f);
+                rivet (rEnd - 4.0f, ry, 2.6f);
             }
         }
     }
@@ -1251,7 +1259,7 @@ void SirenEditor::timerCallback()
     flicker = (rnd.nextFloat() < 0.03f + outMeter * 0.2f) ? rnd.nextFloat() : flicker * 0.5f;
     repaint (logoArea.expanded (4).withHeight (logoArea.getHeight() + 22));
     voice.refresh();
-    if (++tick % 6 == 0) oracle.refresh();
+    if (++tick % 6 == 0) { oracle.refresh(); mixStrip->refresh(); }
     if (proc.presetVersion.load() != lastPresetVersion) refreshPresetBox();
     bool platesChanged = false;
     for (auto& pl : plates) if (pl.on() != pl.wasOn) { pl.wasOn = pl.on(); platesChanged = true; }

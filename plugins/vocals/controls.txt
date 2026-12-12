@@ -169,8 +169,9 @@ PRESETS
 MIX BUS (the Castle Danger Mix System)
 -------------------------------------------------------------------------------
 With Mix Bus on your master channel, Vocals links to it by itself (on your
-computer, nothing goes online). Mix Bus hears what this track sends to the
-mix and plans it with the rest of the song:
+computer, nothing goes online). The MIX BUS strip at the top right shows the
+link lamp, the ROLE and what Mix Bus set here. Mix Bus hears what this track
+sends to the mix and plans it with the rest of the song:
 
   INPUT      gain staging, so the track reaches the chain at the right level
   MIX FIT    up to six broad EQ moves that fit the track into this mix, and

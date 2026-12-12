@@ -59,6 +59,7 @@ APVTS::ParameterLayout MakaraProcessor::createLayout()
     add ("mix", "Mix", 0, 1, 1, 0, "%");
     add ("outputDb", "Output", -24, 24, 0, 0, "dB");
     sw ("delta", "Delta", false);
+    mixfit::addParams (ps, { "Drums", "Kick", "Snare" });
     return { ps.begin(), ps.end() };
 }
 
@@ -67,6 +68,37 @@ MakaraProcessor::MakaraProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "DRUMS", createLayout())
 {
+    mixfit::TrackLink::Spec spec;
+    spec.chain = "drums"; spec.displayName = "Drums"; spec.roles = { "Drums", "Kick", "Snare" };
+    // Mix Bus plans COMP and the transient shaper as it would on The Servant: here they're the GLUE and ATTACK / SUSTAIN.
+    // An OFF from Mix Bus leaves your GLUE and TRANSIENT stage as they are.
+    spec.toNative = [] (juce::DynamicObject& p, juce::AudioProcessorValueTreeState&)
+    {
+        if (mixfit::num (p, "compOn", 0.0) > 0.5 && p.hasProperty ("comp"))
+        { p.setProperty ("glueOn", 1.0); p.setProperty ("glue", juce::jlimit (0.0, 1.0, mixfit::num (p, "comp", 0.0) / 100.0)); }
+        if (mixfit::num (p, "transOn", 0.0) > 0.5)
+        {
+            if (p.hasProperty ("transAtk")) p.setProperty ("attack", juce::jlimit (-1.0, 1.0, mixfit::num (p, "transAtk", 0.0) / 100.0));
+            if (p.hasProperty ("transSus")) p.setProperty ("sustain", juce::jlimit (-1.0, 1.0, mixfit::num (p, "transSus", 0.0) / 100.0));
+        }
+        else p.removeProperty ("transOn");
+    };
+    spec.toServant = [] (juce::DynamicObject& p, juce::AudioProcessorValueTreeState& s)
+    {
+        auto v = [&s] (const char* id) { return (double) s.getRawParameterValue (id)->load(); };
+        p.setProperty ("compOn", v ("glueOn")); p.setProperty ("comp", v ("glue") * 100.0);
+        p.setProperty ("transAtk", v ("attack") * 100.0); p.setProperty ("transSus", v ("sustain") * 100.0);
+        p.setProperty ("deessOn", 0.0); p.setProperty ("lpf", 20000.0);
+    };
+    spec.servantName = [] (const juce::String& id) -> juce::String
+    {
+        if (id == "glueOn") return "compOn";
+        if (id == "glue") return "comp";
+        if (id == "attack") return "transAtk";
+        if (id == "sustain") return "transSus";
+        return id;
+    };
+    mix = std::make_unique<mixfit::TrackLink> (apvts, spec, JucePlugin_VersionString);
 }
 
 bool MakaraProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -80,6 +112,7 @@ void MakaraProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (readParams());
+    mix->prepare (sampleRate);
     setLatencySamples (engine.latency());
 }
 
@@ -112,7 +145,9 @@ void MakaraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (oracleResetRequest.exchange (false)) engine.resetOracle();
     engine.setParams (readParams());
     float* chans[2] = { buffer.getWritePointer (0), buffer.getWritePointer (numCh > 1 ? 1 : 0) };
+    mix->measureIn (chans[0], numCh > 1 ? chans[1] : nullptr, n);   // the raw recording, before INPUT
     engine.process (chans, numCh, n);
+    mix->fitAndMeasureOut (chans, numCh, n);                         // MIX FIT, then what goes to the mix
 }
 
 //==============================================================================
@@ -197,6 +232,7 @@ void MakaraProcessor::applyPresetValues (const std::map<juce::String, float>& va
         {
             const auto id = rp->getParameterID();
             if (id == "inputDb" || id == "outputDb") continue;   // keep the user's gain staging
+            if (mixfit::isMixParam (id)) continue;               // and what Mix Bus set for this mix
             const auto it = values.find (id);
             if (id == "source" && it == values.end()) continue;   // a preset that doesn't name a source keeps the current one
             setParamFromPreset (*rp, it != values.end() ? it->second : rp->convertFrom0to1 (rp->getDefaultValue()));
@@ -235,7 +271,7 @@ bool MakaraProcessor::saveUserPreset (const juce::String& rawName)
     xml.setAttribute ("name", name);
     xml.setAttribute ("pluginVersion", JucePlugin_VersionString);
     for (auto* prm : getParameters())
-        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm); rp != nullptr && ! mixfit::isMixParam (rp->getParameterID()))
         {
             auto* e = xml.createNewChildElement ("PARAM");
             e->setAttribute ("id", rp->getParameterID());

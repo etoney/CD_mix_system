@@ -9,6 +9,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "bass_sim.h"
+#include "TrackLinkTest.h"
 
 static bool writePng (const juce::Image& img, const juce::File& f)
 {
@@ -117,6 +118,14 @@ int main (int argc, char** argv)
         check (other.apvts.getRawParameterValue ("clank")->load() == proc.apvts.getRawParameterValue ("clank")->load()
                && other.getCurrentPresetName() == "Pick", "state round trip");
         ed.reset();
+    }
+    {   // 5) Mix Bus: link, measurements, settings
+        LeviathanProcessor proc;
+        auto chk = [&] (bool ok, const juce::String& what) { check (ok, what.toRawUTF8()); };
+        mixfit::trackLinkChecks (proc, chk, { "bass", "Bass DI", "Bass", "squeeze", 0.01, "levelOn", {}, {} });
+        LeviathanProcessor other; other.apvts.getParameter ("t3g")->setValueNotifyingHost (other.apvts.getParameter ("t3g")->convertTo0to1 (-3.0f));
+        other.loadProgram (1);
+        check (std::abs (other.apvts.getRawParameterValue ("t3g")->load() + 3.0f) < 0.02f, "a preset never changes what Mix Bus set (MIX FIT)");
     }
     std::printf ("%s\n", failures == 0 ? "ALL PASSED" : "FAILED");
     return failures == 0 ? 0 : 1;

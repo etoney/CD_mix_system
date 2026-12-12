@@ -342,7 +342,7 @@ private:
     std::vector<Plate> plates;
     juce::Rectangle<int> logoArea, badgeArea, crestArea, controlArea, stripeArea, statusArea, tabsArea;
     // "UPDATE" lamp on the Castle Danger plate, shown when the site lists a newer version
-    cdupdate::Badge updateBadge { "master", JucePlugin_VersionString, "https://castledangermusic.com/project/the-master-mix-system/#download" };
+    cdupdate::Badge updateBadge { "mix-bus", JucePlugin_VersionString, "https://castledangermusic.com/vst/#mix-system-package" };   // the Mix System ships as one package
     juce::Image backdrop, logoImage;
     std::array<juce::Image, 3> backdropCache;
     juce::String statusText;

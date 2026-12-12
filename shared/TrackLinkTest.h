@@ -15,6 +15,7 @@ struct TrackLinkExpect
     double compScale = 0.01;                  // native = comp % * this
     juce::String compOnNative;                // its on switch ("levelOn", "glueOn")
     juce::String deessNative;                 // where the DE-ESSER lands, or empty if the plugin has none
+    juce::String attackNative;                // where the transient shaper's ATTACK lands, or empty
 };
 
 template <typename Proc>
@@ -116,6 +117,8 @@ void trackLinkChecks (Proc& proc, const std::function<void (bool, const juce::St
            "takes Mix Bus's INPUT, MIX FIT tone EQ and TRIM");
     check (v (x.compOnNative) > 0.5 && std::abs (v (x.compNative) - 45.0 * x.compScale) < 0.01,
            "COMP goes to " + x.compNative.toUpperCase() + " (" + juce::String (v (x.compNative), 2) + ")");
+    if (x.attackNative.isNotEmpty())
+        check (std::abs (v (x.attackNative) - 0.3) < 0.01, "the transient shaper's ATTACK goes to " + x.attackNative.toUpperCase());
     if (x.deessNative.isNotEmpty())
         check (std::abs (v (x.deessNative) - 0.5) < 0.01, "the DE-ESSER goes to " + x.deessNative.toUpperCase());
     const auto changed = juce::StringArray::fromTokens (applied.getProperty ("changed", "").toString(), ",", "");

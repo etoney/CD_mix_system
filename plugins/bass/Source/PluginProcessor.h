@@ -3,6 +3,7 @@
 #include "LeviathanEngine.h"
 #include "Oracle.h"
 #include "Presets.h"
+#include "TrackLink.h"
 #include <map>
 
 class LeviathanProcessor : public juce::AudioProcessor
@@ -38,6 +39,8 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     juce::AudioProcessorValueTreeState apvts;
     leviathan::Engine engine;
+    std::unique_ptr<mixfit::TrackLink> mix;   // Mix Bus: measurements out, MIX FIT + settings in
+    void updateTrackProperties (const TrackProperties& props) override { if (mix) mix->setTrackName (props.name.value_or (juce::String())); }
 
     // ---- THE ORACLE + LEARN (message thread)
     void resetOracle() { oracleResetRequest = true; }

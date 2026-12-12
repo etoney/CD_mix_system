@@ -808,12 +808,18 @@ MakaraEditor::MakaraEditor (MakaraProcessor& p)
     refreshPresetBox();
 
     addChildComponent (updateBadge);
+    mixStrip = std::make_unique<mixfit::MixBusStrip> (proc.apvts, *proc.mix, juce::StringArray { "Drums", "Kick", "Snare" },
+        mixfit::MixBusStrip::Look { [] (float sz) { return tex::stencil (sz); }, [] (float sz) { return tex::plainBold (sz); },
+                                    pal::signalHot, pal::paintDim, pal::paint, juce::Colour (0xff9aa86a) });
+    mixStrip->setLookAndFeel (&lnf);
+    addAndMakeVisible (*mixStrip);
     updateBadge.setFont (tex::stencil (13.0f));
     setSize (1480, 740);
     startTimerHz (30);
 }
 
-MakaraEditor::~MakaraEditor() { setLookAndFeel (nullptr); }
+MakaraEditor::~MakaraEditor() {
+    if (mixStrip != nullptr) mixStrip->setLookAndFeel (nullptr); setLookAndFeel (nullptr); }
 
 juce::String MakaraEditor::tipFor (const juce::String& id)
 {
@@ -935,6 +941,11 @@ void MakaraEditor::resized()
     top.removeFromRight (gap);
     depthsArea = top;
     deltaButton->setBounds (depthsArea.getRight() - 160, bandAreas[0].getY() + 2, 160, 22);
+    if (mixStrip != nullptr)   // MIX BUS, over THE ORACLE (HEAR REMOVED has the end of THE DEEP's part of the band)
+    {
+        const int x0 = juce::jmax (depthsArea.getRight() + 12, bandAreas[0].getRight() - 470);
+        mixStrip->setBounds (x0, bandAreas[0].getY() + 3, bandAreas[0].getRight() - 4 - x0, bandAreas[0].getHeight() - 3);
+    }
     depths.setBounds (depthsArea.reduced (8));
     oracle.setBounds (oracleArea);
 
@@ -1295,7 +1306,7 @@ void MakaraEditor::timerCallback()
     flicker = (rnd.nextFloat() < 0.03f + outMeter * 0.2f) ? rnd.nextFloat() : flicker * 0.5f;
     repaint (logoArea.expanded (4).withHeight (logoArea.getHeight() + 22));
     depths.refresh();
-    if (++tick % 6 == 0) oracle.refresh();
+    if (++tick % 6 == 0) { oracle.refresh(); mixStrip->refresh(); }
     if (proc.presetVersion.load() != lastPresetVersion) refreshPresetBox();
     bool platesChanged = false;
     for (auto& pl : plates) if (pl.on() != pl.wasOn) { pl.wasOn = pl.on(); platesChanged = true; }

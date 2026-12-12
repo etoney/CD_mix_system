@@ -56,6 +56,7 @@ APVTS::ParameterLayout LeviathanProcessor::createLayout()
     add ("mix", "Mix", 0, 1, 1, 0, "%");
     add ("outputDb", "Output", -24, 24, 0, 0, "dB");
     sw ("delta", "Hear Removed", false);
+    mixfit::addParams (ps, { "Bass" });
     return { ps.begin(), ps.end() };
 }
 
@@ -65,6 +66,27 @@ LeviathanProcessor::LeviathanProcessor()
                                        .withInput ("Kick", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "BASS", createLayout())
 {
+    mixfit::TrackLink::Spec spec;
+    spec.chain = "bass"; spec.displayName = "Bass"; spec.roles = { "Bass" };
+    // Mix Bus plans COMP as it would on The Servant: here it's the LEVELER's SQUEEZE. An OFF leaves your LEVELER alone.
+    spec.toNative = [] (juce::DynamicObject& p, juce::AudioProcessorValueTreeState&)
+    {
+        if (mixfit::num (p, "compOn", 0.0) > 0.5 && p.hasProperty ("comp"))
+        { p.setProperty ("levelOn", 1.0); p.setProperty ("squeeze", juce::jlimit (0.0, 1.0, mixfit::num (p, "comp", 0.0) / 100.0)); }
+    };
+    spec.toServant = [] (juce::DynamicObject& p, juce::AudioProcessorValueTreeState& s)
+    {
+        auto v = [&s] (const char* id) { return (double) s.getRawParameterValue (id)->load(); };
+        p.setProperty ("compOn", v ("levelOn")); p.setProperty ("comp", v ("squeeze") * 100.0);
+        p.setProperty ("deessOn", 0.0); p.setProperty ("lpf", 20000.0);
+    };
+    spec.servantName = [] (const juce::String& id) -> juce::String
+    {
+        if (id == "levelOn") return "compOn";
+        if (id == "squeeze") return "comp";
+        return id;
+    };
+    mix = std::make_unique<mixfit::TrackLink> (apvts, spec, JucePlugin_VersionString);
 }
 
 bool LeviathanProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -84,6 +106,7 @@ void LeviathanProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setParams (readParams());
+    mix->prepare (sampleRate);
     setLatencySamples (engine.latency());
 }
 
@@ -125,7 +148,9 @@ void LeviathanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         scCh = juce::jmin (2, side.getNumChannels());
         if (scCh > 0) { sc[0] = side.getReadPointer (0); sc[1] = side.getReadPointer (scCh > 1 ? 1 : 0); }
     }
+    mix->measureIn (chans[0], numCh > 1 ? chans[1] : nullptr, n);   // the raw recording, before INPUT
     engine.process (chans, numCh, n, scCh > 0 ? sc : nullptr, scCh);
+    mix->fitAndMeasureOut (chans, numCh, n);                         // MIX FIT, then what goes to the mix
 }
 
 //==============================================================================
@@ -207,6 +232,7 @@ void LeviathanProcessor::applyPresetValues (const std::map<juce::String, float>&
         {
             const auto id = rp->getParameterID();
             if (id == "inputDb" || id == "outputDb") continue;   // keep the user's gain staging
+            if (mixfit::isMixParam (id)) continue;               // and what Mix Bus set for this mix
             const auto it = values.find (id);
             setParamFromPreset (*rp, it != values.end() ? it->second : rp->convertFrom0to1 (rp->getDefaultValue()));
         }
@@ -244,7 +270,7 @@ bool LeviathanProcessor::saveUserPreset (const juce::String& rawName)
     xml.setAttribute ("name", name);
     xml.setAttribute ("pluginVersion", JucePlugin_VersionString);
     for (auto* prm : getParameters())
-        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm); rp != nullptr && ! mixfit::isMixParam (rp->getParameterID()))
         {
             auto* e = xml.createNewChildElement ("PARAM");
             e->setAttribute ("id", rp->getParameterID());

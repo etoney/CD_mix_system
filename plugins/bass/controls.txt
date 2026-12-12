@@ -162,3 +162,26 @@ shows the folder they live in, DELETE removes the one that's loaded.
 
 The update lamp next to the Castle Danger badge lights up when a newer
 version is on castledangermusic.com.
+
+
+-------------------------------------------------------------------------------
+MIX BUS (the Castle Danger Mix System)
+-------------------------------------------------------------------------------
+With Mix Bus on your master channel, Bass links to it by itself (on your
+computer, nothing goes online). The MIX BUS strip at the top right shows the
+link lamp, the ROLE and what Mix Bus set here. Mix Bus hears what this track
+sends to the mix and plans it with the rest of the song:
+
+  INPUT      gain staging, so the track reaches the chain at the right level
+  MIX FIT    up to six broad EQ moves that fit the track into this mix, and
+             MIX TRIM for its level. MIX FIT is the last thing in the chain.
+             It's Mix Bus's part: your own SCULPT and the rest stay yours.
+  COMP       when Mix Bus wants the track more even, it sets the LEVELER's SQUEEZE. When the kick and bass fight, Mix Bus asks you to send the kick to Bass's sidechain for KICK SPACE.
+             Mix Bus never switches your stages off.
+
+  ROLE       AUTO reads the DAW's track name. Or pick BASS by hand.
+  POLISH     fine-tune anything here by ear after Mix Bus has set it. Mix
+             Bus notices, and its POLISH step keeps every move you made
+             and plans the rest of the mix around them.
+
+Presets never change ROLE or what Mix Bus set, and don't save them.

@@ -1234,7 +1234,15 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             chainPlan.onTracks.add ("UNMASK: " + names.joinIntoString (", ") + " hide the lead vocal's range. Until The Freak (keyed by the vocal) is on them, "
                                     "their track plugins make a small fixed pocket.");
     }
-    if (! anyLowBlow && clash.found)
+    bool bassChain = false;   // the Mix System's Bass makes room for the kick itself (KICK SPACE)
+    for (auto& [pid, pr] : peers)
+        if (clash.found && pr.kind == "servant" && pr.extra.getProperty ("chain", "").toString() == "bass"
+            && pr.extra.getProperty ("track", "").toString().equalsIgnoreCase (clash.bassName)) bassChain = true;
+    if (! anyLowBlow && clash.found && bassChain)
+        chainPlan.onTracks.add ("KICK SPACE on " + clash.bassName + ": it and " + clash.kickName + " fight in "
+                                + juce::String (mst::bandDefs()[(size_t) clash.band].label) + " (" + mst::bandDefs()[(size_t) clash.band].range
+                                + " Hz). Send the kick to Bass's sidechain: its KICK SPACE ducks the bass only while the kick hits.");
+    if (! anyLowBlow && clash.found && ! bassChain)
     {
         chainPlan.adds.push_back ({ "lowblow", clash.bassName, "It and " + clash.kickName + " fight in " + juce::String (mst::bandDefs()[(size_t) clash.band].label)
                                     + " (" + mst::bandDefs()[(size_t) clash.band].range + " Hz). Send the kick to Low Blow's sidechain, then press UPDATE." });

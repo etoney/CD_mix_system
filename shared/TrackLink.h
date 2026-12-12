@@ -190,7 +190,7 @@ private:
         // what The Servant has and no track plugin does: left alone
         for (auto* id : { "role", "amount", "match", "hpf", "lpf", "compStyle", "resOn", "resDepth", "resSharp", "resSpeed",
                           "cleanOn", "toneLock", "compare", "transOn", "transAtk", "transSus", "compOn", "comp", "deessOn", "deess", "deessHz" })
-            prm.removeProperty (id);
+            if (apvts.getParameter (id) == nullptr) prm.removeProperty (id);
     }
     void translateOut (juce::DynamicObject& prm)
     {
