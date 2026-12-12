@@ -286,7 +286,7 @@ inline void matchFlatlinerGroups (std::vector<TrackPlan>& plans, const std::vect
         std::vector<M> ms;
         for (auto& p : plans)
         {
-            if (p.kind != "flatliner" || p.rebel || p.params.empty() || p.name.containsIgnoreCase ("bus")) continue;
+            if (p.kind != "flatliner" || p.params.empty() || p.name.containsIgnoreCase ("bus")) continue;
             const auto* h = helperOf (p.id);
             const auto* t = trackOf (p.name);
             if (h == nullptr || t == nullptr || flatGroupOf (t->role) != g) continue;

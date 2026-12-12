@@ -131,7 +131,6 @@ public:
         bool linked = false;         // a plugin of this kind is in the session
         int position = -1;           // where it actually sits in The Master's chain (0 = first), -1 = not detected
         bool orderOk = false;        // detected and in the prescribed order
-        bool rebel = false;          // REBEL on: The Master leaves it as you set it
     };
     struct LogEntry { juce::String plugin, title, detail; bool confirmed = false; juce::String peerId; };
     struct TrackStatus
@@ -147,7 +146,6 @@ public:
     // a plugin sitting on a track: the track-only kinds, plus a Cutthroat or Dominatrix whose DAW track
     // name matches a Servant's track (on a drum track / the bass), as opposed to the master bus
     bool isTrackPeer (const juce::String& id) const;
-    bool isRebel (const juce::String& id) const;   // REBEL on: The Master hands off
     void updateTrackProperties (const TrackProperties& props) override { const juce::ScopedLock sl (nameLock); myTrackName = props.name.value_or (juce::String()); }
     juce::String getMyTrackName() const { const juce::ScopedLock sl (nameLock); return myTrackName; }
 
@@ -232,11 +230,19 @@ private:
     std::map<juce::String, std::map<juce::int64, float>> peerHist;
     juce::CriticalSection nameLock;
     juce::String myTrackName;         // the channel The Master sits on (the master bus); other channels are tracks
-    juce::StringArray autoRebelled;   // "kind|track" of plugins The Master switched to REBEL itself (once each)
     juce::StringArray everAsked;
     // POLISH (Overlord): controls you fine-tuned after the mix, "kind|track|param" in lower case. The Master never
     // sends a new value to them; the rest of the mix is brought back to the reference around them.
     juce::StringArray polishLocks;
+public:
+    // POLISH (in the plugin): every control you changed by ear since Mix Bus last set it. Pressing POLISH keeps
+    // them all as you set them and plans the rest of the mix around them.
+    struct FineTune { juce::String peerId, kind, track, plugin, param; double from = 0, to = 0; };
+    std::vector<FineTune> fineTuning() const;
+    void requestPolish (std::function<void (const juce::String&)> done);
+    const juce::StringArray& getPolishLocks() const { return polishLocks; }
+private:
+    std::map<juce::String, juce::var> confirmedSettings;   // peer id > every control as the plugin confirmed after Mix Bus set it
     bool polishLocked (const juce::String& peerId, const juce::String& param) const;      // "kind|track" of every plugin a prescription asked you to add (asked once = asked)
     static void mergeEnv (std::map<juce::int64, float>& hist, const juce::var& env, const char* key, bool keepSilence = false);
     cdlink::EnvTap env;

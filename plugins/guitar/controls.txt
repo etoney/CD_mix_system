@@ -169,7 +169,8 @@ mix and plans it with the rest of the song:
 
   ROLE       AUTO reads the DAW's track name ("Lead Vox", "BGV 2", "Rythm
              Gtr L"...). Or pick RHYTHM GUITAR or LEAD GUITAR by hand.
-  REBEL      on: Mix Bus keeps its hands off this plugin. It still hears
-             the track and plans the rest of the mix around it.
+  POLISH     fine-tune anything here by ear after Mix Bus has set it. Mix
+             Bus notices, and its POLISH step keeps every move you made
+             and plans the rest of the mix around them.
 
-Presets never change ROLE, REBEL or what Mix Bus set, and don't save them.
+Presets never change ROLE or what Mix Bus set, and don't save them.

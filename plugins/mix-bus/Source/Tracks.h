@@ -38,7 +38,6 @@ struct TrackPlan
     juce::String kind { "servant" };            // or "buzzkill" / "flatliner" (Helpers.h)
     juce::String id, name, role;
     juce::String note;                          // one-line summary for the helpers
-    bool rebel = false;                         // REBEL: The Master keeps its hands off (nothing is sent)
     float share = 0;                            // of the mix's total power
     float gainToMix = 1;
     std::array<float, kNumBands> eq {};         // dB per band
@@ -50,7 +49,6 @@ struct TrackPlan
     std::map<juce::String, float> params;       // what goes to The Servant
     juce::String summary() const
     {
-        if (rebel) return "REBEL: HANDS OFF";
         if (kind != "servant") return note;
         juce::StringArray s;
         int moves = 0; for (auto v : eq) if (std::abs (v) >= 0.5f) ++moves;

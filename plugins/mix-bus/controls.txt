@@ -11,16 +11,17 @@ genre usually measure, and tells you what to fix, in plain English. Where one
 of its own stages or our plugins does the job (the Clipper, the Glue, The
 Freak, Flatliner, Dead Air) it tells you which one and how to set it.
 
-THE STEP BAR (under the genre bar) is the way through, five steps:
-  LISTEN > REPORT > PRESCRIPTION > APPLY > REFINE
+THE STEP BAR (under the genre bar) is the way through, six steps:
+  LISTEN > REPORT > PRESCRIBE > APPLY > REFINE > POLISH
   The step you're on glows; finished steps say OK. Click any step you've
   reached to look at it again: LISTEN and REPORT show the report (your
   audio passes through untouched), the other three show the fix.
   THE BIG BUTTON next to it always does the next thing:
     PLAY YOUR SONG  until Mix Bus has heard 20 seconds (it tells you how)
     PRESCRIBE >     on the report: opens the prescription and prescribes straight away
-    PRESCRIBE / APPLY / REFINE  on the fix page, and UPDATE when you've
-                    added or removed plugins on your tracks
+    PRESCRIBE / APPLY / REFINE  on the fix page, UPDATE when you've
+                    added or removed plugins on your tracks, and POLISH once
+                    you've fine-tuned a plugin by ear
   The fix: Mix Bus prescribes your Castle Danger plugins (which ones, in
   what order, on the bus and on your tracks), then sets every knob for you
   and tells you why. The left column spells out the step you're on.
@@ -323,7 +324,10 @@ GENRE PROFILES
   and pick the .json file. Every copy of Mix Bus on your computer uses
   it. PROFILES > Restore factory profiles undoes it.
 
-REBEL (on The Freak, Cutthroat, Dominatrix, Dead Air, Flatliner and Low Blow; not The Servant)
-  A plugin with REBEL on is left exactly as you set it: Mix Bus sends it nothing, still hears what it
-  does, and plans the rest around it. A Cutthroat or Dominatrix you put on a track without being asked
-  gets REBEL switched on by Mix Bus, once; turn it off to hand that plugin over.
+POLISH (step 6: your fine-tuning, kept)
+  After APPLY (and REFINE), fine-tune anything by ear: any control on your Mix System plugins, and
+  Mix Bus's own CLIPPER and GLUE. Mix Bus notices every control you moved since it last set it, and
+  the main button says POLISH. Play the song through, then press POLISH: every move you made is
+  kept as you set it, for the rest of this mix, and Mix Bus brings everything else back to the
+  reference around them. The log lists each one (old > new). START OVER forgets them.
+  There is no "hands off" switch: POLISH is how you keep your own settings.

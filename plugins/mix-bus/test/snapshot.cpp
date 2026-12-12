@@ -1564,6 +1564,39 @@ int main (int argc, char** argv)
             check (gtr.sets > setsBefore && ! gtr.lastSet.getProperty ("params", {}).hasProperty ("trim") && std::abs (gtr.params["trim"] - 2.5) < 0.01 && logged,
                    juce::String::formatted ("POLISH: the guitar's Servant got its new plan without TRIM, your +2.5 dB stays, and the log says so (%d new sets)", gtr.sets - setsBefore));
         }
+        {
+            // POLISH in the plugin (no Overlord): you fine-tune by ear on the plugins, Mix Bus finds every move itself
+            for (int i = 0; i < 8; ++i) { sendStatus (gtr, {}, gtrX()); sendStatus (vox, {}, voxX()); pump (50); }
+            check (p.fineTuning().empty() && pme->chainButtonText() != "POLISH", "POLISH: nothing fine-tuned yet, so the main button doesn't offer it");
+            juce::String err0 = "not called";
+            p.requestPolish ([&err0] (const juce::String& e) { err0 = e; });
+            check (err0.startsWith ("Nothing fine-tuned yet"), "POLISH with nothing fine-tuned says what to do first");
+            const double satBefore = domS.get ("saturation");
+            vox.params["comp"] = vox.params["comp"] + 20.0;              // the lead vocal's COMP, by ear
+            domS.set ("saturation", satBefore + 15.0);                   // Mix Bus's own GLUE, by ear
+            for (int i = 0; i < 8; ++i) { sendStatus (gtr, {}, gtrX()); sendStatus (vox, {}, voxX()); pump (50); }
+            const auto ft = p.fineTuning();
+            bool vComp = false, gSat = false;
+            for (auto& m : ft) { if (m.plugin == "Vocals" && m.param == "comp") vComp = true; if (m.plugin == "Glue" && m.param == "saturation") gSat = true; }
+            pme->refreshNow();
+            check (vComp && gSat && pme->chainButtonText() == "POLISH",
+                   juce::String::formatted ("POLISH: Mix Bus finds your moves on Vocals and its own Glue (%d), and the main button says POLISH", (int) ft.size()));
+            const int voxSets = vox.sets;
+            const double vCompMine = vox.params["comp"];
+            juce::String err = "not called";
+            p.requestPolish ([&err] (const juce::String& e) { err = e; });
+            for (int i = 0; i < 240 && err == "not called"; ++i) { sendStatus (gtr, {}, gtrX()); sendStatus (vox, {}, voxX()); pump (25); }
+            pump (300);
+            const auto& locks = p.getPolishLocks();
+            bool logged = false; for (auto& e : p.getLog()) if (e.title.startsWith ("POLISH: ") && e.title.contains ("you fine-tuned") && e.detail.contains ("Vocals on Lead Vox: COMP")) logged = true;
+            check (err.isEmpty() && locks.contains ("servant|lead vox|comp") && locks.contains ("dominatrix|main|saturation") && logged,
+                   "POLISH keeps every move (" + locks.joinIntoString (", ") + ") and lists them in the log" + (err.isNotEmpty() ? " - " + err : juce::String()));
+            check (vox.sets > voxSets && ! vox.lastSet.getProperty ("params", {}).hasProperty ("comp") && std::abs (vox.params["comp"] - vCompMine) < 0.01
+                   && std::abs (domS.get ("saturation") - (satBefore + 15.0)) < 0.2,
+                   "POLISH: the rest is planned again around your moves; your COMP and GLUE SATURATION stay as you set them");
+            for (int i = 0; i < 8; ++i) { sendStatus (gtr, {}, gtrX()); sendStatus (vox, {}, voxX()); pump (50); }
+            check (p.fineTuning().empty(), "after POLISH, nothing is left to polish until you move something again");
+        }
         check (p.isFixOn() && p.currentFixParams().loudOn && std::abs (p.currentFixParams().gainDb) < 0.01f && ! p.currentFixParams().dynOn && ! p.currentFixParams().stereoOn,
                "Mix Bus's own part: EQ + safety limiter only");
         pump (800);
@@ -1623,25 +1656,10 @@ int main (int argc, char** argv)
             for (int i = 0; i < 80 && chop2.sets == 0; ++i) pump (50);
             const mst::TrackPlan* tc = nullptr;
             for (auto& t : p.getChainPlan().tracks) if (t.kind == "chopshop") tc = &t;
-            bool rebelNote = false; for (auto& o : p.getChainPlan().onTracks) if (o.startsWith ("REBEL") && o.contains ("Rhythm Gtr")) rebelNote = true;
-            // nobody asked for a Cutthroat on the guitar: it's yours, so REBEL goes on and nothing else is sent
-            check (tc != nullptr && tc->rebel && chop2.params["rebel"] > 0.5 && chop2.params["ceilingDb"] == 0.0 && rebelNote,
-                   "a Cutthroat Mix Bus didn't ask for: it switches its REBEL on, says so, and leaves its settings alone");
-            pump (600);
-            const int setsRebel = chop2.sets;
-            pme->refreshNow(); pme->pressAutoFix();
-            for (int i = 0; i < 20; ++i) pump (50);
-            check (chop2.sets == setsRebel && chop2.params["ceilingDb"] == 0.0, "while REBEL is on, UPDATE sends it nothing");
-            // you turn REBEL off: from now on The Master runs it (and doesn't switch REBEL back on)
-            chop2.params["rebel"] = 0.0;
-            pump (600);
-            pme->refreshNow(); pme->pressAutoFix();
+            // no REBEL in the Mix System: Mix Bus runs every plugin it's linked to (POLISH is how you keep your own moves)
             for (int i = 0; i < 80 && chop2.params["ceilingDb"] == 0.0; ++i) pump (50);
-            tc = nullptr;
-            for (auto& t : p.getChainPlan().tracks) if (t.kind == "chopshop") tc = &t;
-            check (tc != nullptr && ! tc->rebel && tc->name == "Rhythm Gtr" && chop2.params["rebel"] < 0.5 && tc->params.count ("ceilingDb")
-                   && std::abs (chop2.params["ceilingDb"] - tc->params.at ("ceilingDb")) < 0.01,
-                   juce::String::formatted ("REBEL off: UPDATE plans the track Cutthroat and sends it its ceiling (%.1f dB), and leaves REBEL off", chop2.params["ceilingDb"]));
+            check (tc != nullptr && tc->name == "Rhythm Gtr" && tc->params.count ("ceilingDb") && std::abs (chop2.params["ceilingDb"] - tc->params.at ("ceilingDb")) < 0.01,
+                   juce::String::formatted ("UPDATE plans the track Cutthroat and sends it its ceiling (%.1f dB)", chop2.params["ceilingDb"]));
         }
 
         {

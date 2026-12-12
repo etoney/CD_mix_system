@@ -36,11 +36,11 @@ inline const juce::StringArray& servantRoles()
 // the controls that belong to the mix, not to the sound: presets neither save nor change them
 inline bool isMixParam (const juce::String& id)
 {
-    if (id == "role" || id == "toneOn" || id == "trim" || id == "rebel") return true;
+    if (id == "role" || id == "toneOn" || id == "trim") return true;
     return id.length() == 3 && id[0] == 't' && id[1] >= '1' && id[1] <= '6' && (id[2] == 'f' || id[2] == 'g' || id[2] == 'q');
 }
 
-// the controls every track plugin adds for Mix Bus: ROLE, MIX FIT (tone EQ + TRIM) and REBEL
+// the controls every track plugin adds for Mix Bus: ROLE and MIX FIT (tone EQ + TRIM)
 inline void addParams (std::vector<std::unique_ptr<juce::RangedAudioParameter>>& ps, const juce::StringArray& roles)
 {
     using namespace juce;
@@ -63,7 +63,6 @@ inline void addParams (std::vector<std::unique_ptr<juce::RangedAudioParameter>>&
         ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { toneId ("q", i), 1 }, n + "Q", skewed (0.3f, 6.0f, 1.0f), 1.0f, qAttr));
     }
     ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "trim", 1 }, "Mix Trim", NormalisableRange<float> (-24.0f, 12.0f, 0.1f), 0.0f, dbAttr));
-    ps.push_back (std::make_unique<AudioParameterBool> (ParameterID { "rebel", 1 }, "Rebel (Mix Bus Hands Off)", false));
 }
 
 inline FitParams readFit (juce::AudioProcessorValueTreeState& s)

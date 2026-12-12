@@ -392,12 +392,12 @@ void Selector::paint (juce::Graphics& g)
 void StepList::paint (juce::Graphics& g)
 {
     // the step you're on, in full: what it means and what to press
-    static const char* titles[] = { "LISTEN", "REPORT", "PRESCRIPTION", "APPLY", "REFINE" };
-    const int i = juce::jlimit (0, 4, current);
+    static const char* titles[] = { "LISTEN", "REPORT", "PRESCRIPTION", "APPLY", "REFINE", "POLISH" };
+    const int i = juce::jlimit (0, 5, current);
     auto r = getLocalBounds().toFloat().reduced (10.0f, 8.0f);
     g.setColour (pal::paintDim);
     g.setFont (tex::stencil (11.5f).withExtraKerningFactor (0.12f));
-    g.drawText ("STEP " + juce::String (i + 1) + " OF 5", r.removeFromTop (16.0f).toNearestInt(), juce::Justification::centredLeft);
+    g.drawText ("STEP " + juce::String (i + 1) + " OF 6", r.removeFromTop (16.0f).toNearestInt(), juce::Justification::centredLeft);
     g.setColour (juce::Colour (0xfffff0d8));
     g.setFont (tex::stencil (22.0f).withExtraKerningFactor (0.08f));
     g.drawText (titles[i], r.removeFromTop (30.0f).toNearestInt(), juce::Justification::centredLeft);
@@ -410,23 +410,23 @@ void StepList::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-int StepBar::stepAt (juce::Point<int> p) const { return juce::jlimit (0, 4, p.x * 5 / juce::jmax (1, getWidth())); }
+int StepBar::stepAt (juce::Point<int> p) const { return juce::jlimit (0, 5, p.x * 6 / juce::jmax (1, getWidth())); }
 void StepBar::mouseMove (const juce::MouseEvent& e) { const int h = stepAt (e.getPosition()); if (h != hover) { hover = h; repaint(); } }
 void StepBar::mouseDown (const juce::MouseEvent& e) { const int i = stepAt (e.getPosition()); if (i <= open && onPick) onPick (i); }
 
 void StepBar::paint (juce::Graphics& g)
 {
-    static const char* titles[] = { "LISTEN", "REPORT", "PRESCRIPTION", "APPLY", "REFINE" };
-    const float sw = (float) getWidth() / 5.0f, h = (float) getHeight(), tip = 12.0f;
-    for (int i = 0; i < 5; ++i)
+    static const char* titles[] = { "LISTEN", "REPORT", "PRESCRIBE", "APPLY", "REFINE", "POLISH" };
+    const float sw = (float) getWidth() / 6.0f, h = (float) getHeight(), tip = 12.0f;
+    for (int i = 0; i < 6; ++i)
     {
         // a chevron: each step points at the next
         const float x0 = (float) i * sw + 2.0f, x1 = (float) (i + 1) * sw - 2.0f;
         juce::Path pth;
         pth.startNewSubPath (x0, 2.0f);
-        pth.lineTo (x1 - (i < 4 ? tip : 0.0f), 2.0f);
-        if (i < 4) pth.lineTo (x1, h * 0.5f);
-        pth.lineTo (x1 - (i < 4 ? tip : 0.0f), h - 2.0f);
+        pth.lineTo (x1 - (i < 5 ? tip : 0.0f), 2.0f);
+        if (i < 5) pth.lineTo (x1, h * 0.5f);
+        pth.lineTo (x1 - (i < 5 ? tip : 0.0f), h - 2.0f);
         pth.lineTo (x0, h - 2.0f);
         if (i > 0) pth.lineTo (x0 + tip, h * 0.5f);
         pth.closeSubPath();
@@ -687,11 +687,10 @@ void ChainView::paint (juce::Graphics& g)
         row.removeFromLeft (8);
         juce::Colour col; juce::String txt;
         if (isMaster) { col = juce::Colour (0xff9aa86a); txt = "YOU ARE HERE (LAST)"; }
-        else if (MasterProcessor::isInternal (s->peerId)) { col = juce::Colour (0xff9aa86a); txt = s->rebel ? "REBEL: HANDS OFF" : (stage >= 2 ? "BUILT IN: SET" : "BUILT IN"); }
+        else if (MasterProcessor::isInternal (s->peerId)) { col = juce::Colour (0xff9aa86a); txt = stage >= 2 ? "BUILT IN: SET" : "BUILT IN"; }
         else if (! s->linked) { col = pal::signalHot; txt = "NOT FOUND: ADD IT"; }
         else if (s->position < 0) { col = pal::hazard; txt = orderKnown ? "LINKED, NOT IN CHAIN?" : "LINKED: PLAY TO CHECK"; }
         else if (! s->orderOk) { col = pal::signalHot; txt = "LINKED: WRONG SPOT"; }
-        else if (s->rebel) { col = pal::signal; txt = "REBEL: HANDS OFF"; }
         else { col = juce::Colour (0xff9aa86a); txt = stage >= 2 ? "LINKED: SET" : "LINKED: IN ORDER"; }
         auto head = row.removeFromTop (row.getHeight() * 0.55f);
         auto stat = head.removeFromRight (150);
@@ -1469,7 +1468,8 @@ void MasterEditor::updateVisibility()
     nextButton.setTooltip (page == 0 ? juce::String ("The next step. After you've played the song: PRESCRIBE, where Mix Bus writes the prescription for your Castle Danger plugins.")
                          : lastOutdated ? "You've added or removed plugins on your tracks since the prescription. UPDATE plans them in from the same analysis"
                                              + juce::String (proc.getChainStage() >= 2 ? " and sends the new settings." : ".")
-                                           : juce::String ("Does the next step: PRESCRIBE, then APPLY, then REFINE."));
+                                           : juce::String ("Does the next step: PRESCRIBE, then APPLY, then REFINE. After you fine-tune a plugin by ear it says POLISH: "
+                                                           "Mix Bus keeps your moves and plans the rest around them."));
 }
 
 juce::String MasterEditor::chainButtonText() const
@@ -1477,6 +1477,7 @@ juce::String MasterEditor::chainButtonText() const
     const int st = proc.getChainStage();
     if (st == 0) return "PRESCRIBE";
     if (proc.chainOutdated()) return "UPDATE";
+    if (st >= 2 && ! proc.fineTuning().empty()) return "POLISH";
     return st == 1 ? "APPLY" : "REFINE";
 }
 
@@ -1498,8 +1499,9 @@ void MasterEditor::updateSteps()
     const auto heard = proc.getDisplayFeatures (fromSaved);
     bool allLinked = stage >= 1;
     if (stage == 1) for (auto& st : proc.chainStatus()) allLinked = allLinked && st.linked;
-    const int now = stage == 0 ? (heard.valid && heard.seconds >= 20.0 ? 1 : 0) : stage == 1 ? (allLinked ? 3 : 2) : 4;
-    const int open = stage == 0 ? 2 : 4;
+    const bool tuned = stage >= 2 && ! proc.fineTuning().empty();
+    const int now = stage == 0 ? (heard.valid && heard.seconds >= 20.0 ? 1 : 0) : stage == 1 ? (allLinked ? 3 : 2) : (tuned ? 5 : 4);
+    const int open = stage == 0 ? 2 : (stage == 1 ? 4 : 5);
     juce::String label;
     if (page == 0) label = stage == 0 && now == 0 ? "PLAY YOUR SONG" : "PRESCRIBE  >";
     else label = chainButtonText();
@@ -1560,6 +1562,19 @@ void MasterEditor::runChainButton()
             if (e.isNotEmpty()) safe->showMessage ("NOT YET", e);
             else if (stage >= 2) { safe->reportAfter = true; safe->reportSel.setIndex (1); }
             safe->lastSnap = -1; safe->lastChainSig = -1; safe->updateVisibility();
+        });
+        return;
+    }
+    if (stage >= 2 && ! proc.fineTuning().empty())
+    {
+        if (proc.isWaitingForServants()) return;
+        juce::Component::SafePointer<MasterEditor> safe (this);
+        proc.requestPolish ([safe] (const juce::String& e)
+        {
+            if (safe == nullptr) return;
+            if (e.isNotEmpty()) safe->showMessage ("NOT YET", e);
+            else { safe->reportAfter = true; safe->reportSel.setIndex (1); }
+            safe->lastSnap = -1; safe->lastChainSig = -1; safe->lastLinkVersion = -1; safe->updateVisibility();
         });
         return;
     }
@@ -1915,9 +1930,17 @@ void MasterEditor::timerCallback()
                    + (allLinked ? (chainView.orderKnown ? (inOrder ? ", in order." : ". ORDER WRONG: move them to match.") : ". Play a few seconds to check the order.") : juce::String (".")));
             d.add ("Everything is in place. Press APPLY (top right): Mix Bus sets every knob and logs the reason below.");
             d.add ("Done: every change is in the log. Play the song through again, then press REFINE (top right) to fine-tune from what came out. "
-                   "Big changes to the mix? START OVER.");
+                   "Then fine-tune anything by ear on your plugins: POLISH keeps it. Big changes to the mix? START OVER.");
+            const auto tuned = proc.fineTuning();
+            {
+                juce::StringArray names;
+                for (auto& m : tuned) names.addIfNotAlreadyThere (m.plugin + " " + m.param.toUpperCase());
+                d.add (juce::String ((int) tuned.size()) + " control" + (tuned.size() == 1 ? "" : "s") + " fine-tuned by ear ("
+                       + names.joinIntoString (", ").substring (0, 140) + "). Play the song through, then press POLISH (top right): "
+                       "Mix Bus keeps every one as you set it and brings the rest of the mix back to the reference around them.");
+            }
             stepList.details = d;
-            stepList.current = stage == 0 ? (heard.seconds >= 20.0 ? 1 : 0) : stage == 1 ? (allLinked ? 3 : 2) : 4;
+            stepList.current = stage == 0 ? (heard.seconds >= 20.0 ? 1 : 0) : stage == 1 ? (allLinked ? 3 : 2) : (tuned.empty() ? 4 : 5);
             const bool outdated = proc.chainOutdated();
             if (outdated) { d.set (stepList.current, "Plugins added or removed on your tracks, or one has now heard the song: press UPDATE (top right). "
                                                     "Mix Bus plans them in from the same analysis."); stepList.details = d; }
@@ -2048,7 +2071,7 @@ juce::String MasterEditor::diagnosticsText() const
 
     s << line ("MASTER BUS STATUS");
     for (auto& st : proc.chainStatus())
-        s << "  " << st.name << ": " << (st.linked ? "linked" : "NOT FOUND") << ", position " << st.position << (st.orderOk ? ", order ok" : ", ORDER WRONG") << (st.rebel ? ", REBEL (hands off)" : "") << "\n";
+        s << "  " << st.name << ": " << (st.linked ? "linked" : "NOT FOUND") << ", position " << st.position << (st.orderOk ? ", order ok" : ", ORDER WRONG") << "\n";
     s << "  order known: " << (proc.chainOrderKnown() ? "yes" : "no (play a few seconds)") << "\n";
 
     s << line ("YOUR TRACKS");

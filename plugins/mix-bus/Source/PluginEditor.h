@@ -85,11 +85,11 @@ class StepList : public juce::Component
 {
 public:
     void paint (juce::Graphics&) override;
-    int current = 0;                 // 0..4
+    int current = 0;                 // 0..5
     juce::StringArray details;       // one line per step
 };
 
-// The way through: LISTEN > REPORT > PRESCRIPTION > APPLY > REFINE. Steps you've reached can be clicked.
+// The way through: LISTEN > REPORT > PRESCRIPTION > APPLY > REFINE > POLISH. Steps you've reached can be clicked.
 class StepBar : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -97,7 +97,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
-    int now = 0;           // the step you're on (0..4)
+    int now = 0;           // the step you're on (0..5)
     int open = 1;          // the last step you can click
     int page = 0;          // the page on screen: steps 0-1 are the report, 2-4 the fix
     std::function<void (int)> onPick;
@@ -242,6 +242,7 @@ public:
     void refreshNow() { lastSnap = -1; timerCallback(); }
     void showPage (int p) { setPage (p); refreshNow(); }
     void pressAutoFix() { nextButton.triggerClick(); }
+    juce::String chainButtonText() const;   // what the main button says on the fix page
     void pressReset() { resetButton.triggerClick(); }
     bool dialogOpen() const { return dialog != nullptr; }
     juce::String mainButtonText() const { return nextButton.getButtonText(); }
@@ -332,7 +333,6 @@ private:
     juce::Viewport logViewport;
     ChangeLog changeLog;
     juce::TextButton newRxButton { "START OVER" };
-    juce::String chainButtonText() const;
     bool lastOutdated = false;
     int lastLinkVersion = -1, lastChainSig = -1;
     int lastRemote = -1;   // Overlord ran a step: follow it on screen

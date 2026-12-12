@@ -138,19 +138,6 @@ void trackLinkChecks (Proc& proc, const std::function<void (bool, const juce::St
                "COMP off from Mix Bus never switches off your " + x.compNative.toUpperCase());
     }
 
-    // REBEL: Mix Bus's hands off
-    {
-        proc.apvts.getParameter ("rebel")->setValueNotifyingHost (1.0f);
-        applied = juce::var();
-        auto set = cdlink::Endpoint::makeMessage ("set");
-        auto* p = new juce::DynamicObject(); p->setProperty ("trim", -6.0);
-        set->setProperty ("params", juce::var (p));
-        bus.send (set, trackId);
-        for (int i = 0; i < 60 && ! applied.isObject(); ++i) pump (50);
-        check ((bool) applied.getProperty ("rebel", false) && std::abs (v ("trim")) < 0.05, "REBEL on: nothing Mix Bus sends changes it");
-        proc.apvts.getParameter ("rebel")->setValueNotifyingHost (0.0f);
-    }
-
     // Mix Bus's RESET: the track starts measuring again
     {
         auto m = cdlink::Endpoint::makeMessage ("measure-reset");

@@ -367,6 +367,7 @@ void MasterProcessor::setInternal (const juce::String& id, const std::map<juce::
         }
     ++internalSetCount[id];
     refreshInternalPeers();
+    if (auto* o = peers[id].params.getDynamicObject()) confirmedSettings[id] = juce::var (o->clone().release());
     const auto display = id == kCutId ? juce::String ("Clipper") : juce::String ("Glue");
     for (auto& e : chainLog)   // set inside this plugin: confirmed straight away
         if (e.peerId == id || (e.peerId.isEmpty() && e.plugin == display)) e.confirmed = true;
@@ -504,7 +505,6 @@ void MasterProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("customProfile", juce::JSON::toString (library.genres()[(size_t) library.indexOf (genreChoice)].toVar(), true), nullptr);
     else state.removeProperty ("customProfile", nullptr);
     state.setProperty ("chainStage", chainStage, nullptr);
-    state.setProperty ("autoRebel", autoRebelled.joinIntoString ("\n"), nullptr);
     state.setProperty ("everAsked", everAsked.joinIntoString ("\n"), nullptr);
     state.setProperty ("polishLocks", polishLocks.joinIntoString ("\n"), nullptr);
     if (chainPlan.valid) state.setProperty ("chainPlan", juce::JSON::toString (chainPlan.toVar(), true), nullptr);
@@ -530,8 +530,6 @@ void MasterProcessor::setStateInformation (const void* data, int sizeInBytes)
             const auto af = state.getProperty ("autoFix", "").toString();
             plan = af.isNotEmpty() ? mst::FixPlan::fromVar (juce::JSON::parse (af)) : mst::FixPlan {};
             chainStage = state.getProperty ("chainStage", 0);
-            autoRebelled = juce::StringArray::fromLines (state.getProperty ("autoRebel", "").toString());
-            autoRebelled.removeEmptyStrings();
             everAsked = juce::StringArray::fromLines (state.getProperty ("everAsked", "").toString());
             polishLocks = juce::StringArray::fromLines (state.getProperty ("polishLocks", "").toString());
             polishLocks.removeEmptyStrings();
@@ -581,6 +579,8 @@ void MasterProcessor::onLinkMessage (const juce::var& m)
         }
         p.params = m.getProperty ("params", p.params);
         p.seen = juce::Time::getMillisecondCounter();
+        if (type == "applied")   // what Mix Bus set, as the plugin has it now: POLISH compares with this
+            if (auto* o = p.params.getDynamicObject()) confirmedSettings[from] = juce::var (o->clone().release());
         if (type == "applied")
             for (auto& e : chainLog)
                 if (e.peerId.isNotEmpty() ? e.peerId == from : (e.plugin == mst::plugDisplayName (kind) || e.plugin == mst::trackPlugName (kind))) e.confirmed = true;
@@ -738,11 +738,6 @@ bool MasterProcessor::chainOrderKnown() const
     return loud >= 12;
 }
 
-bool MasterProcessor::isRebel (const juce::String& id) const
-{
-    const auto it = peers.find (id);
-    return it != peers.end() && (double) it->second.params.getProperty ("rebel", 0.0) > 0.5;
-}
 
 bool MasterProcessor::isTrackPeer (const juce::String& id) const
 {
@@ -785,7 +780,6 @@ std::vector<MasterProcessor::StepStatus> MasterProcessor::chainStatus() const
         s.kind = st.kind; s.name = st.name; s.role = st.role;
         s.peerId = resolvePeer (st.kind);
         s.linked = s.peerId.isNotEmpty();
-        s.rebel = s.linked && isRebel (s.peerId);
         for (int i = 0; i < (int) order.size(); ++i) if (order[(size_t) i] == s.peerId) s.position = i;
         s.orderOk = s.position >= 0 && s.position > lastPos;
         if (s.position >= 0) lastPos = s.position;
@@ -808,12 +802,10 @@ void MasterProcessor::sendSet (const juce::String& peerId, const std::map<juce::
     if (isInternal (peerId))   // this plugin's own clipper / glue stage
     {
         std::map<juce::String, float> keep;
-        for (auto& [k, v] : params) if (k != "rebel" && ! polishLocked (peerId, k)) keep[k] = v;
+        for (auto& [k, v] : params) if (! polishLocked (peerId, k)) keep[k] = v;
         if (! keep.empty()) setInternal (peerId, keep);
         return;
     }
-    // REBEL: nothing goes to a plugin you've taken back (only REBEL itself)
-    if (isRebel (peerId) && ! (params.size() == 1 && params.count ("rebel") == 1)) return;
     auto m = cdlink::Endpoint::makeMessage ("set");
     auto* o = new juce::DynamicObject();
     juce::StringArray kept;
@@ -837,9 +829,62 @@ void MasterProcessor::sendSet (const juce::String& peerId, const std::map<juce::
     link->send (m, peerId);
 }
 
+std::vector<MasterProcessor::FineTune> MasterProcessor::fineTuning() const
+{
+    std::vector<FineTune> out;
+    if (chainStage < 2) return out;
+    for (auto& [id, base] : confirmedSettings)
+    {
+        const auto it = peers.find (id);
+        if (it == peers.end()) continue;
+        const auto* b = base.getDynamicObject();
+        const auto* now = it->second.params.getDynamicObject();
+        if (b == nullptr || now == nullptr) continue;
+        const auto track = it->second.extra.getProperty ("track", "").toString();
+        for (auto& pr : b->getProperties())
+        {
+            const auto key = pr.name.toString();
+            if (! now->hasProperty (pr.name) || ! pr.value.isDouble() && ! pr.value.isInt() && ! pr.value.isBool()) continue;
+            const double was = pr.value, is = now->getProperty (pr.name);
+            if (std::abs (is - was) <= 0.05 + 0.005 * std::abs (was)) continue;   // a knob's own rounding isn't a move
+            if (polishLocks.contains ((it->second.kind + "|" + track + "|" + key).toLowerCase())) continue;   // already kept
+            out.push_back ({ id, it->second.kind, track.isNotEmpty() ? track : juce::String ("Main"),
+                             isInternal (id) ? mst::plugDisplayName (it->second.kind) : peerPluginName (id, it->second.kind), key, was, is });
+        }
+    }
+    return out;
+}
+
+void MasterProcessor::requestPolish (std::function<void (const juce::String&)> done)
+{
+    if (chainStage < 2) { if (done) done ("POLISH comes after APPLY: Mix Bus sets your plugins first, then you fine-tune them by ear."); return; }
+    const auto moves = fineTuning();
+    if (moves.empty())
+    {
+        if (done) done ("Nothing fine-tuned yet. Change any control on your Mix System plugins by ear (Mix Bus's own CLIPPER and GLUE too), "
+                        "play the song through, then press POLISH.");
+        return;
+    }
+    juce::StringArray lines;
+    for (auto& m : moves)
+    {
+        polishLocks.addIfNotAlreadyThere ((m.kind + "|" + m.track + "|" + m.param).toLowerCase());
+        lines.add (m.plugin + " on " + m.track + ": " + m.param.toUpperCase() + "  " + juce::String (m.from, 1) + " > " + juce::String (m.to, 1));
+    }
+    const juce::String title = "POLISH: " + juce::String (moves.size()) + " control" + (moves.size() == 1 ? "" : "s") + " you fine-tuned, kept as you set them";
+    const juce::String detail = lines.joinIntoString ("\n") + "\nMix Bus never changes these again in this mix and plans everything else around them.";
+    requestUpdate ([this, title, detail, done] (const juce::String& err)
+    {
+        // after the new plan went out (APPLY starts a fresh log): your moves head it
+        if (err.isEmpty()) { chainLog.insert (chainLog.begin(), { "Mix Bus", title, detail, true }); ++linkVersion; }
+        if (done) done (err);
+    });
+}
+
 void MasterProcessor::startOver()
 {
     polishLocks.clear();   // a new mix: your POLISH moves start fresh
+    confirmedSettings.clear();
     // pass-through settings: nothing these plugins do changes the level or tone while The Master listens again
     static const std::map<juce::String, std::map<juce::String, float>> neutral {
         { "chopshop",   { { "inputDb", 0.0f }, { "outputDb", 0.0f }, { "mix", 0.0f }, { "color", 0.0f }, { "gainMatch", 0.0f } } },
@@ -874,7 +919,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         bool tainted = false;
         for (auto& [id, p] : peers)
         {
-            if (isTrackPeer (id) || isRebel (id)) continue;   // a REBEL plugin stays as you set it; START OVER can't change it
+            if (isTrackPeer (id)) continue;
             if (p.kind == "dominatrix" && std::abs ((double) p.params.getProperty ("outputDb", 0.0)) > 1.0) tainted = true;
             if (p.kind == "chopshop" && (double) p.extra.getProperty ("seconds", 0.0) >= 5.0 && (double) p.params.getProperty ("mix", 0.0) > 0.0
                 && (double) p.extra.getProperty ("songPeakDb", -100.0) > in.samplePeak + 2.0) tainted = true;
@@ -1010,7 +1055,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
     // The Freak on a track (UNMASK): where, and whether the vocal reaches its sidechain
     std::vector<mst::KeyedFreak> keyed;
     auto freakKeyHeard = [] (const juce::var& x) { return (double) x.getProperty ("keySeconds", 0.0) >= 5.0; };
-    for (auto& h : helpers) if (h.kind == "freak" && ! isRebel (h.id)) keyed.push_back ({ h.track, freakKeyHeard (h.extra) });
+    for (auto& h : helpers) if (h.kind == "freak") keyed.push_back ({ h.track, freakKeyHeard (h.extra) });
     std::vector<mst::UnmaskPair> unmask;
     if (! tracks.empty())
     {
@@ -1043,54 +1088,15 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
     const auto& G = genres[(size_t) target.index];
     bool anyBuzz = false, anyFlat = false, anyLowBlow = false;
     const auto clash = mst::findLowClash (tracks);
-    juce::StringArray rebelNotes;
     for (auto& h : helpers)
     {
         auto trackInfo = [&] () -> const mst::TrackInfo* { for (auto& t : tracks) if (t.name.equalsIgnoreCase (h.track)) return &t; return nullptr; };
-        bool rebel = isRebel (h.id);
-        // a Cutthroat or Dominatrix on a track that The Master didn't ask for is yours: it switches
-        // REBEL on for it, once (turn REBEL off and The Master runs it from then on)
-        if (! rebel && (h.kind == "chopshop" || h.kind == "dominatrix" || h.kind == "freak"))
-        {
-            bool asked = false;
-            if (h.kind == "freak")   // asked for when it sits on (or over) a track that hides the vocal
-                for (auto& u : unmask) if (u.owner == mst::Owner::leadVocal && mst::freakCovers (h.track, tracks[u.loser])) asked = true;
-            for (auto& a : askedBefore) if (a.kind == h.kind && a.track.equalsIgnoreCase (h.track)) asked = true;
-            if (everAsked.contains (h.kind + "|" + h.track.toLowerCase())) asked = true;
-            if (h.kind == "chopshop")
-                for (auto& sv : chainPlan.tracks) if (sv.kind == "servant" && sv.name.equalsIgnoreCase (h.track) && mst::wantsDrumClip (sv)) asked = true;
-            if (h.kind == "dominatrix")
-                if (auto* t = trackInfo(); t != nullptr && mst::roleIs (t->role, { "Bass" }) && mst::bassHarmonicsDb (*t) < mst::kThinBassDb) asked = true;
-            const auto key = h.kind + "|" + h.track.toLowerCase();
-            if (! asked && ! autoRebelled.contains (key))
-            {
-                autoRebelled.add (key);
-                sendSet (h.id, { { "rebel", 1.0f } }, "Mix Bus: REBEL on (you put this here yourself)");
-                if (auto it = peers.find (h.id); it != peers.end())
-                    if (auto* o = it->second.params.getDynamicObject()) o->setProperty ("rebel", 1.0);
-                rebel = true;
-                rebelNotes.add ("REBEL: " + juce::String (mst::trackPlugName (h.kind)) + " on " + h.track + " wasn't asked for, so Mix Bus switched its REBEL on and "
-                                "leaves it exactly as you set it. Turn REBEL off on it to let Mix Bus run it.");
-            }
-        }
-        if (rebel)
-        {
-            mst::TrackPlan p;
-            p.kind = h.kind; p.id = h.id; p.name = h.track.isNotEmpty() ? h.track : juce::String ("(unnamed track)"); p.role = h.role;
-            p.rebel = true; p.note = "REBEL: HANDS OFF";
-            p.why.add ("REBEL is on: Mix Bus leaves this " + juce::String (mst::trackPlugName (h.kind)) + " exactly as you set it. It still hears what it does in the mix.");
-            chainPlan.tracks.push_back (p);
-            if (h.kind == "lowblow") anyLowBlow = true;
-            if (h.kind == "buzzkill") anyBuzz = true;
-            if (h.kind == "flatliner") anyFlat = true;
-            continue;
-        }
         if (h.kind == "chopshop")
         {
             chainPlan.tracks.push_back (mst::planTrackChop (h, trackInfo(), G));
             // the clipper takes the peaks: The Servant on the same track doesn't compress them as well
             for (auto& sv : chainPlan.tracks)
-                if (sv.kind == "servant" && ! sv.rebel && sv.name.equalsIgnoreCase (h.track) && sv.compOn)
+                if (sv.kind == "servant" && sv.name.equalsIgnoreCase (h.track) && sv.compOn)
                 {
                     sv.compOn = false; sv.comp = 0; sv.params["compOn"] = 0.0f;
                     for (int w = sv.why.size(); --w >= 0;) if (sv.why[w].startsWith ("COMP")) sv.why.remove (w);
@@ -1284,7 +1290,6 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         }
     }
     for (int k = busNotes.size(); --k >= 0;) chainPlan.onTracks.insert (0, busNotes[k]);
-    for (auto& r : rebelNotes) chainPlan.onTracks.add (r);
     chainStage = 1;
     chainLog.clear();
     ++linkVersion;
@@ -1302,12 +1307,10 @@ juce::String MasterProcessor::applyChain()
         return "Put " + missing.joinIntoString (" and ") + " on the master bus (before Mix Bus) first. If more than one copy is open, play a few seconds so Mix Bus can tell which one is on the bus.";
 
     chainLog.clear();
-    juce::StringArray rebelSteps;
     for (auto& s : st)
     {
         const auto* step = chainPlan.step (s.kind);
         const auto peer = peers.at (s.peerId);   // a copy: setting an internal stage refreshes its entry
-        if (isRebel (s.peerId)) { rebelSteps.add (s.kind); continue; }   // REBEL: left as you set it
         sendSet (s.peerId, step->params, "Mix Bus: " + chainPlan.genreName + " prescription");
         if (! step->notes.isEmpty())
         {
@@ -1328,7 +1331,7 @@ juce::String MasterProcessor::applyChain()
     int tracksSet = 0;
     for (auto& t : chainPlan.tracks)
     {
-        if (peers.count (t.id) == 0 || t.params.empty() || t.rebel || isRebel (t.id)) continue;
+        if (peers.count (t.id) == 0 || t.params.empty()) continue;
         auto params = t.params;
         // a BALANCE move nobody put on the fader (Overlord not connected): it goes on TRIM instead
         if (t.kind == "servant" && std::abs (t.faderDb) > 0.01f && fadersMoved.count (t.id) == 0)
@@ -1355,11 +1358,8 @@ juce::String MasterProcessor::applyChain()
     setParam ("match", 0.0f);
     setParam ("fixOn", 1.0f);
 
-    for (auto& k : rebelSteps)
-        chainLog.push_back ({ mst::plugDisplayName (k), "REBEL: HANDS OFF", "REBEL is on, so Mix Bus left every setting as you set it and plans the rest around it.", true });
     for (auto& c : chainPlan.changes)
     {
-        if (rebelSteps.contains (c.plugin)) continue;
         juce::String title = c.label;
         if (c.plugin != "master")
         {
@@ -1513,7 +1513,6 @@ bool MasterProcessor::chainOutdated() const
     // one that hadn't heard the song when it was planned, and has now
     for (auto& t : chainPlan.tracks)
     {
-        if (t.rebel != isRebel (t.id)) return true;   // you switched REBEL on or off
         const auto& x = peers.at (t.id).extra;
         const bool heard = (double) x.getProperty ("seconds", 0.0) >= 5.0;
         if (t.note == "NOT ENOUGH HEARD YET" && heard) return true;
@@ -1750,7 +1749,7 @@ juce::var MasterProcessor::linkReport() const
     {
         auto* x = new juce::DynamicObject();
         x->setProperty ("plugin", st.name); x->setProperty ("linked", st.linked);
-        x->setProperty ("position", st.position); x->setProperty ("order_ok", st.orderOk); x->setProperty ("rebel", st.rebel);
+        x->setProperty ("position", st.position); x->setProperty ("order_ok", st.orderOk);
         bus.add (juce::var (x));
     }
     for (auto& t : trackStatus())
