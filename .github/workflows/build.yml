@@ -10,7 +10,8 @@ permissions:
   contents: write
 
 env:
-  PLUGINS: Guitar Vocals Drums Bass
+  PLUGINS: Guitar Vocals Drums Bass MixBus
+  DSP_TESTS: guitar vocals drums bass
 
 jobs:
   # DSP / Oracle tests and GUI snapshots for every plugin (Intel only, so it builds fast)
@@ -24,8 +25,8 @@ jobs:
       - name: DSP and Oracle tests
         run: |
           set -e
-          for p in $PLUGINS; do
-            t=$(echo "$p" | tr 'A-Z' 'a-z')_dsp_test
+          for p in $DSP_TESTS; do
+            t=${p}_dsp_test
             cmake --build build --config Release --parallel --target "$t"
             "$(find build -type f -name "$t" -perm -u+x | head -1)"
           done

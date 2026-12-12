@@ -4,7 +4,7 @@ One plugin per track, one on the master bus. **Mix Bus** listens to the whole mi
 
 | Where | Plugin | What it is |
 |---|---|---|
-| Master bus | **Mix Bus** (coming) | The listening and planning brain, a clipper, and the glue / saturation / width / ceiling stage, in one |
+| Master bus | **Mix Bus** | The listening and planning brain, a clipper, and the glue / saturation / width / ceiling stage, in one |
 | Guitar tracks | **Guitar** | Clean-up, resonance and harshness control, sculpt EQ, glue. Right after the amp sim |
 | Vocal tracks | **Vocals** | Clean-up, plosives, de-mud, de-ess, leveler, sculpt, heat. First on the track |
 | Drum tracks | **Drums** | Gate, ring control, transients, harshness, sculpt, glue + smash, clip. Set SOURCE: Kit Bus, Kick, Snare, Toms, Overheads |
@@ -22,7 +22,7 @@ plugins/guitar   from Kraken
 plugins/vocals   from Siren
 plugins/drums    from Makara
 plugins/bass     from Leviathan
-plugins/mix-bus  (coming) from The Master + Dominatrix + Cutthroat
+plugins/mix-bus   from The Master + Dominatrix + Cutthroat
 plugins/keys     (coming)
 ```
 
