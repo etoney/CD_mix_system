@@ -324,6 +324,20 @@ class Mixer:
             out[name] = {"fader_db": None if pos is None else round(self.pos_to_db(pos), 2), "pan_ring": ring or None}
         return out
 
+    def check_moves_alone(self, strip: int) -> None:
+        """Studio Pro moves every selected track's fader together. A track that isn't selected moves on
+        its own; a selected one moves the whole selection, so it's refused when others are selected too."""
+        if strip == MASTER or not self.s.state.strips[strip].select:
+            return
+        name = self.names()[strip]
+        self._all_strips()            # every bank: who else is selected (leaves the surface where it was found)
+        others = [n for n in self._selected if n != name]
+        self.find_track(name)         # back to the bank this track is on
+        if others:
+            raise RuntimeError(f"{name} is selected in Studio Pro together with {len(others)} other track(s) "
+                               f"({', '.join(others[:6])}{', ...' if len(others) > 6 else ''}), so moving its fader "
+                               "would move them all. Click a single track (or an empty spot) in Studio Pro, then try again")
+
     def apply_balance(self, moves: list[dict], settle: float = 0.6) -> dict:
         """Move track faders by the BALANCE amounts The Master asked for: [{track, fader_change_db}].
         A move is made only when its track can be told apart on the surface. Tracks whose short names

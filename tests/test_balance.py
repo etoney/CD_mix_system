@@ -74,3 +74,13 @@ def test_balance_stops_when_several_tracks_are_selected():
     with pytest.raises(RuntimeError, match="3 tracks are selected"):
         m.apply_balance([{"track": "25_LeadVox", "fader_change_db": 3.0}, {"track": "15_Synth", "fader_change_db": -2.5}], settle=0.05)
     assert s.faders == before   # nothing moved
+
+
+def test_one_fader_refuses_when_its_track_is_selected_with_others():
+    sel = {TRACKS.index("25_LeadVox"), TRACKS.index("26_LeadVoxDT1")}
+    s = FakeStudio(TRACKS, lcd_delay=0.02, last_bank_fills=True, multi_selected=sel)
+    s.refresh()
+    m = Mixer(s.surface)
+    with pytest.raises(RuntimeError, match="together with 1 other"):
+        m.check_moves_alone(m.resolve("25_LeadVox"))
+    m.check_moves_alone(m.resolve("01_Kick"))   # not selected: it moves on its own, no complaint

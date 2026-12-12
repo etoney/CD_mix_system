@@ -187,6 +187,8 @@ def build_server():
         if sum(v is not None for v in (db, change_db, position)) != 1:
             raise ValueError("give exactly one of db, change_db, position")
         strip = m.resolve(track)
+        m.check_moves_alone(strip)
+        strip = m.resolve(track)   # the check may have banked away and back
         if position is not None:
             surface.set_fader(strip, position)
             surface.wait_quiet()
