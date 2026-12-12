@@ -330,7 +330,7 @@ def build_server():
         "plain gain, no change to the sound). Each Servant measures its raw recording before INPUT; sustained parts are "
         "staged to target_db average (default -18 dBFS), drums (role Kick/Snare/Drums) by their hits to drum_hits_db "
         "(default -10 dBFS peak), and no track's loudest peak goes above -3 dBFS. The Servants must have heard the song "
-        "(play it through or bounce first). Do it BEFORE the mix (before PRESCRIBE / mix_it): afterwards it changes the "
+        "(gain_stage_listen plays it for them; or play it through). Do it BEFORE the mix (before PRESCRIBE / mix_it): afterwards it changes the "
         "balance. The Servant should be in each track's first insert slot. apply=false shows the plan; apply=true sets "
         "INPUT on every Servant in it. Show the plan and get the user's OK before apply=true."))
     @_blocking
@@ -357,6 +357,15 @@ def build_server():
             result["next"] = ("Play the song through (or bounce) so The Master and the Servants hear the staged tracks, "
                               "then PRESCRIBE / mix_it.")
         return result
+
+    @app.tool(description=(
+        "GAIN STAGE, listening step (runs in the background; poll mix_status): plays the song once from the top in Studio "
+        "Pro (no export, so no clip warning) while every Servant measures its raw recording, stops, and returns the "
+        "gain_stage plan. Changes nothing: show the plan, then gain_stage(apply=true) with the user's OK. Use it before "
+        "the first export of a song."))
+    @_blocking
+    def gain_stage_listen() -> dict:
+        return _job().start("gain-stage", None, None)
 
     @app.tool(description=(
         "The Master's report (needs The Master 1.18+ on the master bus): stage and next step "
@@ -425,7 +434,16 @@ def build_server():
             def snapshot():
                 _, mx = _need_surface()
                 return mx.snapshot()
-            mix_job = mixflow.MixJob(cd, balance, snapshot)
+            class _Transport:
+                def leds(self):
+                    s, _ = _need_surface()
+                    return dict(s.state.leds)
+                def press(self, name):
+                    s, _ = _need_surface()
+                    s.press_named(name)
+                def to_zero(self):
+                    studio_app.click_menu(["Transport", "Return to Zero"])
+            mix_job = mixflow.MixJob(cd, balance, snapshot, _Transport())
         return mix_job
 
     @app.tool(description=(

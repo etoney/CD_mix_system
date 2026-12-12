@@ -182,7 +182,8 @@ plugins at the same level. Studio Pro doesn't show a channel's Input Gain to a M
 uses The Servant instead: put it in each track's **first insert slot** and INPUT comes before every other plugin.
 INPUT is plain gain in 32-bit float, so the sound doesn't change.
 
-1. Play the song through (or bounce it) so every Servant hears its track.
+1. `gain_stage_listen` plays the song once from the top in Studio Pro (no export, so no clip warning) while every
+   Servant hears its track, then returns the plan. (Or play it through yourself.)
 2. `gain_stage` shows the plan. Each Servant measures its raw recording *before* INPUT, so staging again gives
    the same answer.
    - Sustained parts (vocals, guitars, bass, keys) are staged by their average level while playing: -18 dBFS.

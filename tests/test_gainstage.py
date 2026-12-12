@@ -33,3 +33,42 @@ def test_staging_twice_gives_the_same_answer():
     first = gainstage.plan([svt("Vox", "Lead Vocal", -27.0, -16.0, -13.0)])
     again = gainstage.plan([svt("Vox", "Lead Vocal", -27.0, -16.0, -13.0, gain=first["moves"][0]["input_db"])])
     assert not again["moves"]
+
+
+def test_listen_plays_the_song_once_and_returns_the_plan(monkeypatch):
+    import time
+    from overlord import export, mixflow
+
+    class P:
+        def __init__(self, pid, track, role, inp):
+            self.id, self.kind, self.extra = pid, "servant", {"track": track, "role": role, "input": inp}
+
+    class CD:
+        sent = []
+        def plugins(self):
+            return [P("a", "Vox", "Lead Vocal", {"levelDb": -27.0, "hitDb": -16.0, "peakDb": -13.0, "seconds": 60, "gainDb": 0})]
+        def send(self, m, to="*"):
+            self.sent.append((m["type"], to))
+        def refresh(self):
+            pass
+
+    class T:
+        pressed = []
+        def leds(self):
+            return {0x56: True}          # loop was on
+        def press(self, name):
+            self.pressed.append(name)
+        def to_zero(self):
+            self.pressed.append("zero")
+
+    monkeypatch.setattr(export, "song_dir", lambda: None)
+    monkeypatch.setattr(export, "song_audio_seconds", lambda song: 0.2)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    clock = [1000.0]
+    monkeypatch.setattr(time, "time", lambda: clock.__setitem__(0, clock[0] + 0.5) or clock[0])
+    cd, t = CD(), T()
+    job = mixflow.MixJob(cd, transport=t)
+    job._gain_listen()
+    assert t.pressed == ["cycle", "zero", "play", "stop", "zero", "cycle"]   # loop off, play once, loop back on
+    assert ("measure-reset", "a") in cd.sent
+    assert job.state == "done" and job.result["plan"]["moves"][0]["input_db"] == 9.0

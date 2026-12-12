@@ -237,6 +237,15 @@ def protect_previous(folder: Path, session: str | None) -> list[str]:
     return kept
 
 
+
+def _answer_clip(notes: list[str]) -> None:
+    try:
+        said = studio_app.answer_clipping_warning()
+    except studio_app.AutomationError:
+        return
+    if said and said not in notes:
+        notes.append(said)
+
 def export(kind: str = "mixdown", timeout: float = 900, press_return: bool = True,
            settle: float = 2.5) -> dict:
     if kind not in DEFAULT_MENUS:
@@ -279,16 +288,11 @@ def export(kind: str = "mixdown", timeout: float = 900, press_return: bool = Tru
             last_change = time.time()
         elif seen and last_change and time.time() - last_change >= settle:
             break
+        if time.time() >= next_dialog:  # Studio Pro's "the mix clipped" question: it can come after the file is written
+            next_dialog = time.time() + (1.0 if seen else 2.0)
+            _answer_clip(notes)
         if seen:
             continue
-        if time.time() >= next_dialog:  # Studio Pro's "the mix clipped, export anyway?" question
-            next_dialog = time.time() + 2.0
-            try:
-                said = studio_app.answer_clipping_warning()
-                if said:
-                    notes.append(said)
-            except studio_app.AutomationError:
-                pass
         if time.time() >= next_search:  # the dialog saved it somewhere else
             next_search = time.time() + 5.0
             found = {p: (p.stat().st_mtime, p.stat().st_size) for p in _find_elsewhere(started, folder, session, song) if p.exists()}
@@ -302,6 +306,11 @@ def export(kind: str = "mixdown", timeout: float = 900, press_return: bool = Tru
                 notes.append("Studio Pro exported to " + ", ".join(where) + "; used the file there")
                 seen = dict(found)
                 break
+    # the clip warning often pops up just as the render ends: keep answering it for a few more seconds,
+    # so the dialog never sits on screen blocking Studio Pro
+    for _ in range(8):
+        time.sleep(0.75)
+        _answer_clip(notes)
     if not seen:
         raise TimeoutError(
             f"no new audio appeared in {folder}" + (f", the song's folder {song}" if song else "") + " (or anywhere in Documents, Music or Desktop) within "

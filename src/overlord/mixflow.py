@@ -25,7 +25,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import analysis, config, export
+from . import analysis, config, export, gainstage
 from .audio_io import AUDIO_EXTENSIONS
 from .cdlink import CDLink
 
@@ -33,8 +33,9 @@ DEFAULT_REFS = Path.home() / "Music" / "Overlord" / "References"
 
 
 class MixJob:
-    def __init__(self, cd: CDLink, balance=None, snapshot=None):
+    def __init__(self, cd: CDLink, balance=None, snapshot=None, transport=None):
         self.cd = cd
+        self.transport = transport      # object with leds(), press(name), to_zero(); None = no surface
         self.balance = balance          # callable([{track, fader_change_db}]) -> {moved, faders, skipped}; None = no surface
         self.snapshot = snapshot        # callable() -> {track: {fader_db, pan_ring}} from the control surface; None = no surface
         self.lock = threading.Lock()
@@ -57,9 +58,9 @@ class MixJob:
             if phase == "polish" and not self._load_polish():
                 raise RuntimeError("no POLISH snapshot yet: run polish_start right after the mix, then fine-tune, then polish")
             self.state, self.phase, self.error = "running", phase, None
-            if phase in ("plan", "polish"):
+            if phase in ("plan", "polish", "gain-stage"):
                 self.log, self.result = [], {}
-        target = {"plan": self._plan, "apply": self._apply, "polish": self._polish}[phase]
+        target = {"plan": self._plan, "apply": self._apply, "polish": self._polish, "gain-stage": self._gain_listen}[phase]
         args = (references, profile) if phase == "plan" else ()
         self.thread = threading.Thread(target=self._guard, args=(target, *args), daemon=True)
         self.thread.start()
@@ -73,6 +74,52 @@ class MixJob:
             if self.state in ("waiting_for_approval", "done"):
                 out["result"] = self.result
             return out
+
+    # ------------------------------------------------------------ gain stage
+    PLAY_LED, LOOP_LED = 0x5E, 0x56
+
+    def _gain_listen(self, target_db: float = gainstage.TARGET_DB, drum_hits_db: float = gainstage.DRUM_HITS_DB) -> None:
+        """Play the song once from the top (no export, so no clip warning) while every Servant measures its
+        raw recording, then work out the GAIN STAGE plan. Nothing is changed: apply it with gain_stage."""
+        t = self.transport
+        if t is None:
+            raise RuntimeError("playing the song needs the control surface (Overlord's MIDI ports)")
+        secs = export.song_audio_seconds(export.song_dir())
+        if not secs:
+            raise RuntimeError("couldn't tell how long the song is (no recorded audio in its Media folder): "
+                               "play it through yourself, then run gain_stage")
+        servants = [p for p in self.cd.plugins() if p.kind == "servant"]
+        if not servants:
+            raise RuntimeError("no Servants are reporting on Castle Danger Link")
+        leds = t.leds()
+        if leds.get(self.PLAY_LED):
+            t.press("stop"); time.sleep(0.5)
+        loop_was_on = bool(leds.get(self.LOOP_LED))
+        if loop_was_on:   # a loop would play one part over and over instead of the whole song
+            t.press("cycle"); time.sleep(0.3)
+        for p in servants:
+            self.cd.send({"type": "measure-reset"}, to=p.id)
+        t.to_zero(); time.sleep(0.4)
+        self._say(f"playing the song from the top ({secs:.0f} s) while {len(servants)} Servants listen")
+        t.press("play")
+        try:
+            end, nxt = time.time() + secs + 3.0, time.time() + 30
+            while time.time() < end:
+                time.sleep(0.5)
+                if time.time() >= nxt:
+                    nxt += 30
+                    self._say(f"  {max(0, end - time.time()):.0f} s to go")
+        finally:
+            t.press("stop"); time.sleep(0.4)
+            t.to_zero()
+            if loop_was_on:
+                t.press("cycle")
+        time.sleep(1.0)   # the Servants' last status
+        plan = gainstage.plan(gainstage.servants_from_link(self.cd), target_db, drum_hits_db)
+        self._say(f"heard it: {len(plan['moves'])} tracks to stage, {len(plan['skipped'])} left as they are")
+        with self.lock:
+            self.result = {"plan": plan, "next": "Show the plan to the user; with their OK run gain_stage(apply=true)."}
+            self.state = "done"
 
     # ----------------------------------------------------------------- polish
     @staticmethod
