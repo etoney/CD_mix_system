@@ -444,8 +444,12 @@ def build_server():
                 def to_zero(self):
                     studio_app.click_menu(["Transport", "Return to Zero"])
                 def master_db(self):
-                    _, mx = _need_surface()
+                    s, mx = _need_surface()
                     pos = mx.fader_position(MASTER)
+                    if pos is None:   # not heard since Overlord started: ask Studio Pro where it is
+                        s.ask_fader(MASTER)
+                        s.wait_quiet(0.3, 2.0)
+                        pos = mx.fader_position(MASTER)
                     return None if pos is None else mx.pos_to_db(pos)
                 def set_master_db(self, db):
                     _, mx = _need_surface()

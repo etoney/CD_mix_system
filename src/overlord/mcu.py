@@ -207,6 +207,14 @@ class MCUSurface:
                 s.fader = position
                 s.fader_known = True
 
+    def ask_fader(self, strip: int) -> None:
+        """Touch and let go of a fader without moving it: Studio Pro answers with where the fader is
+        (it snaps a motor fader back). Used when Overlord started after Studio Pro last sent it."""
+        touch = FADER_TOUCH + strip
+        self.send([0x90, touch, 0x7F])
+        time.sleep(0.05)
+        self.send([0x90, touch, 0x00])
+
     def turn_knob(self, strip: int, ticks: int, max_step: int = 8) -> None:
         """Turn a v-pot by relative ticks (+ clockwise, - counter-clockwise)."""
         if not 0 <= strip < STRIPS:
