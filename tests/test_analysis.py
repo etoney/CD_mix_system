@@ -109,6 +109,7 @@ def test_export_finds_a_bounce_saved_elsewhere(tmp_path, monkeypatch):
     monkeypatch.setattr(studio_app, "click_menu", lambda path: path)
     monkeypatch.setattr(studio_app, "key", lambda k: k)
     monkeypatch.setattr(studio_app, "answer_clipping_warning", lambda: clicks.append(1) or None)
+    monkeypatch.setattr(studio_app, "front_window", lambda: ("Export Mixdown", ""))
 
     def render():
         _t.sleep(1.0)

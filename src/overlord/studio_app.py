@@ -321,11 +321,13 @@ def answer_clipping_warning() -> str | None:
 
 # Studio Pro draws its "issues occurred during export ... delete the exported file?" [Yes] [No] dialog
 # itself, so macOS sees a window called just "Studio Pro" with nothing readable in it and no document
-# (the song window is "Studio Pro - <song>" with its .song file). Escape answers it with No: the dialog closes and the file is KEPT (checked in
-# Studio Pro 8). Only called once an export's file has finished writing, so it can't cancel a render.
-_BLANK_DIALOG_SCRIPT = '''
+# (the song window is "Studio Pro - <song>" with its .song file). Escape answers it with No: the dialog
+# closes and the file is KEPT (checked in Studio Pro 8). While that dialog is up, deep questions to
+# Studio Pro (every window's text and buttons) hang until they time out, so only the front window's
+# title and document are asked, quickly.
+_FRONT_SCRIPT = '''
 tell application "System Events" to tell process {proc}
-    if (count of windows) is 0 then return "none"
+    if (count of windows) is 0 then return "\t"
     set w to window 1
     set t to ""
     try
@@ -335,27 +337,28 @@ tell application "System Events" to tell process {proc}
     try
         set d to value of attribute "AXDocument" of w
     end try
-    set n to 0
-    try
-        set n to count of UI elements of w
-    end try
-    return t & "\t" & d & "\t" & n
+    return t & "\t" & d
 end tell
 '''
 
 
+def front_window() -> tuple[str, str]:
+    """(title, document) of Studio Pro's front window; document is '' when it has none."""
+    name = process_name()
+    out = osascript(_FRONT_SCRIPT.format(proc=_q(name)), timeout=6)
+    title, _, doc = out.partition("\t")
+    doc = doc.strip()
+    return title.strip(), "" if doc == "missing value" else doc
+
+
+def is_blank_app_window(title: str, doc: str) -> bool:
+    return not doc and re.fullmatch(r"Studio (Pro|One)( \d+)?", title.strip()) is not None
+
+
 def answer_blank_export_dialog() -> str | None:
     """Press Escape (= No, keep the file) when Studio Pro's front window is its unreadable export dialog."""
-    name = process_name()
-    out = osascript(_BLANK_DIALOG_SCRIPT.format(proc=_q(name)))
-    parts = out.split("\t")
-    if len(parts) < 3:
-        return None
-    title, doc = parts[0].strip(), parts[1].strip()
-    is_app_title = title in (name, "Studio Pro", "Studio One")
-    has_doc = doc not in ("", "missing value")
-    if not is_app_title or has_doc:
+    title, doc = front_window()
+    if not is_blank_app_window(title, doc):
         return None
     key("escape")
     return "closed Studio Pro's \"issues occurred during export\" dialog with Escape (= No: the bounce was kept)"
-

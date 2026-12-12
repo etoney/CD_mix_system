@@ -69,6 +69,11 @@ class MixJob:
     def status(self) -> dict:
         with self.lock:
             out = {"state": self.state, "step": self.phase, "progress": self.log[-12:]}
+            if self.state == "running" and self.thread is not None:   # where it's waiting, if it seems stuck
+                import sys, traceback as _tb
+                frame = sys._current_frames().get(self.thread.ident)
+                if frame is not None:
+                    out["at"] = [f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in _tb.extract_stack(frame)[-4:]]
             if self.error:
                 out["error"] = self.error
             if self.state in ("waiting_for_approval", "done"):

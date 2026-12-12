@@ -238,15 +238,23 @@ def protect_previous(folder: Path, session: str | None) -> list[str]:
 
 
 
-def _answer_clip(notes: list[str], file_done: bool = False) -> None:
+def _answer_clip(notes: list[str], file_done: bool = False) -> bool:
+    """Answer Studio Pro's clip question if it's up. True when the song window is in front (no dialog)."""
     try:
-        said = studio_app.answer_clipping_warning()
-        if not said and file_done:   # the same question, drawn so macOS can't read it
-            said = studio_app.answer_blank_export_dialog()
+        title, doc = studio_app.front_window()
+        if doc:                         # the song's own window is in front: no dialog to answer
+            return True
+        if studio_app.is_blank_app_window(title, doc):
+            # the dialog Studio Pro draws itself: Escape = No (keep the file), only once the file is written
+            said = studio_app.answer_blank_export_dialog() if file_done else None
+        else:
+            said = studio_app.answer_clipping_warning()   # a dialog macOS can read
     except studio_app.AutomationError:
-        return
+        return False
     if said and said not in notes:
         notes.append(said)
+    return False
+
 
 def export(kind: str = "mixdown", timeout: float = 900, press_return: bool = True,
            settle: float = 2.5) -> dict:
@@ -310,9 +318,12 @@ def export(kind: str = "mixdown", timeout: float = 900, press_return: bool = Tru
                 break
     # the clip warning often pops up just as the render ends: keep answering it for a few more seconds,
     # so the dialog never sits on screen blocking Studio Pro
-    for _ in range(12):
+    calm = 0
+    for _ in range(16):
         time.sleep(0.75)
-        _answer_clip(notes, file_done=bool(seen))
+        calm = calm + 1 if _answer_clip(notes, file_done=bool(seen)) else 0
+        if calm >= 4:                   # the song window has stayed in front for 3 s: nothing more is coming
+            break
     if not seen:
         raise TimeoutError(
             f"no new audio appeared in {folder}" + (f", the song's folder {song}" if song else "") + " (or anywhere in Documents, Music or Desktop) within "
