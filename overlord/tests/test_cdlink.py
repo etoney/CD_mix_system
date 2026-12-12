@@ -1,4 +1,4 @@
-"""Castle Danger Link client against a pretend hub + Servant speaking the JUCE wire format."""
+"""Castle Danger Link client against a pretend hub + Mix System track plugins speaking the JUCE wire format."""
 import json
 import socket
 import struct
@@ -11,7 +11,7 @@ from overlord.cdlink import MAGIC, CDLink, encode
 
 
 class FakeHub:
-    """Hub (like the first plugin to load) with two Servants and a REBEL Dominatrix."""
+    """Hub (like the first plugin to load) with three track plugins."""
 
     def __init__(self):
         self.srv = socket.socket()
@@ -20,11 +20,12 @@ class FakeHub:
         self.srv.listen()
         self.port = self.srv.getsockname()[1]
         self.peers = {
-            "svt1": {"kind": "servant", "name": "The Servant", "params": {"hpf": 20.0, "t1g": 0.0, "toneOn": 1.0},
-                     "extra": {"track": "EZbass1", "role": "Bass"}, "lock": False},
-            "svt2": {"kind": "servant", "name": "The Servant", "params": {"hpf": 20.0, "t1g": 0.0},
-                     "extra": {"track": "EZdrummer", "role": "Drums"}, "lock": True},
-            "dom1": {"kind": "dominatrix", "name": "Dominatrix", "params": {"rebel": 1.0, "drive": 3.0}, "extra": {}, "lock": False},
+            "svt1": {"kind": "servant", "name": "Bass", "params": {"input": 0.0, "t1g": 0.0, "toneOn": 1.0},
+                     "extra": {"track": "EZbass1", "role": "Bass", "chain": "bass"}, "lock": False},
+            "svt2": {"kind": "servant", "name": "Drums", "params": {"input": 0.0, "t1g": 0.0},
+                     "extra": {"track": "EZdrummer", "role": "Drums", "chain": "drums"}, "lock": True},
+            "vox1": {"kind": "servant", "name": "Vocals", "params": {"input": 0.0, "trim": 0.0},
+                     "extra": {"track": "Lead Vox", "role": "Lead Vocal", "chain": "vocals"}, "lock": False},
         }
         self.received = []
         threading.Thread(target=self.serve, daemon=True).start()
@@ -50,7 +51,7 @@ class FakeHub:
 
     def serve(self):
         conn, _ = self.srv.accept()
-        conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": "*", "protocol": 1, "name": "The Master"}))
+        conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": "*", "protocol": 1, "name": "Mix Bus"}))
         for m in self.frames(conn):
             self.received.append(m)
             if m["type"] == "hello":
@@ -59,17 +60,13 @@ class FakeHub:
             elif m["type"] == "set" and m["to"] in self.peers:
                 p = self.peers[m["to"]]
                 changed = []
-                if p["params"].get("rebel", 0) >= 0.5:
-                    reply = {"rebel": True}
-                else:
-                    for k, v in m["params"].items():
-                        if p["lock"] and k.startswith("t"):
-                            continue
-                        if k in p["params"]:
-                            p["params"][k] = v; changed.append(k)
-                    reply = {}
+                for k, v in m["params"].items():
+                    if p["lock"] and k.startswith("t"):
+                        continue
+                    if k in p["params"]:
+                        p["params"][k] = v; changed.append(k)
                 conn.sendall(encode({"type": "applied", "from": m["to"], "kind": p["kind"], "to": m["from"], "protocol": 1,
-                                     "params": p["params"], "changed": ",".join(changed), **reply}))
+                                     "params": p["params"], "changed": ",".join(changed)}))
 
 
 @pytest.fixture
@@ -88,26 +85,25 @@ def link():
 def test_lists_plugins_with_tracks(link):
     c, hub = link
     kinds = sorted(p.kind for p in c.plugins())
-    assert kinds == ["dominatrix", "master", "servant", "servant"]
+    assert kinds == ["master", "servant", "servant", "servant"]
     bass = c.find("ezbass1")
-    assert bass.summary()["role"] == "Bass"
-    # Overlord never announces itself as a plugin (The Master would count it)
+    assert bass.summary()["role"] == "Bass" and bass.name == "Bass"
+    assert c.find("vocals").extra["track"] == "Lead Vox"   # a track plugin by its own name
+    # Overlord never announces itself as a plugin (Mix Bus would count it)
     assert all(m["type"] in ("hello", "set") and m["kind"] == "overlord" for m in hub.received)
 
 
-def test_set_servant_highpass(link):
+def test_set_track_plugin_input(link):
     c, hub = link
-    res = c.set_params("EZbass", {"hpf": 35.0})
-    assert res["changed"] == ["hpf"] and res["now"]["hpf"] == 35.0
-    assert hub.peers["svt1"]["params"]["hpf"] == 35.0
+    res = c.set_params("EZbass", {"input": 3.5})
+    assert res["changed"] == ["input"] and res["now"]["input"] == 3.5
+    assert hub.peers["svt1"]["params"]["input"] == 3.5
 
 
-def test_lock_and_rebel_are_respected(link):
+def test_what_a_plugin_keeps_is_reported(link):
     c, hub = link
-    res = c.set_params("EZdrummer", {"hpf": 30.0, "t1g": -3.0})
-    assert res["changed"] == ["hpf"] and res["ignored"] == ["t1g"]
-    res = c.set_params("dominatrix", {"drive": 6.0})
-    assert "REBEL" in res["note"] and hub.peers["dom1"]["params"]["drive"] == 3.0
+    res = c.set_params("EZdrummer", {"input": 2.0, "t1g": -3.0})
+    assert res["changed"] == ["input"] and res["ignored"] == ["t1g"] and "note" in res
 
 
 def test_ambiguous_target(link):
@@ -117,19 +113,19 @@ def test_ambiguous_target(link):
 
 
 class FakeMasterHub(FakeHub):
-    """Adds a Master 1.18 that answers Overlord's query and commands."""
+    """Adds Mix Bus, which answers Overlord's query and commands."""
 
     def serve(self):
         conn, _ = self.srv.accept()
         stage = {"v": "prescribed"}
-        conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": "*", "protocol": 1, "name": "The Master"}))
+        conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": "*", "protocol": 1, "name": "Mix Bus"}))
         for m in self.frames(conn):
             self.received.append(m)
             if m["type"] == "hello":
-                conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": m["from"], "protocol": 1, "name": "The Master"}))
+                conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": m["from"], "protocol": 1, "name": "Mix Bus"}))
             elif m["type"] == "master-query" and m["to"] == "mst":
                 conn.sendall(encode({"type": "master-report", "from": "mst", "kind": "master", "to": m["from"], "protocol": 1,
-                                     "report": {"stage": stage["v"], "next_step": "APPLY", "genres": [1], "heard": {"lufs": -10.3, "bands": [1, 2]}}}))
+                                     "report": {"system": "Castle Danger Mix System", "stage": stage["v"], "next_step": "APPLY", "genres": [1], "heard": {"lufs": -10.3, "bands": [1, 2]}}}))
             elif m["type"] == "master-command" and m["to"] == "mst":
                 ok = m["command"] == "apply"
                 if ok:
@@ -156,5 +152,34 @@ def test_master_query_and_steps():
         assert res["ok"] and res["report"]["stage"] == "applied"
         with pytest.raises(ValueError):
             c.master_command("summon")
+    finally:
+        c.stop()
+
+
+class OldMasterHub(FakeMasterHub):
+    """The old The Master: its report doesn't say it's the Mix System."""
+
+    def serve(self):
+        conn, _ = self.srv.accept()
+        conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": "*", "protocol": 1, "name": "The Master"}))
+        for m in self.frames(conn):
+            if m["type"] == "hello":
+                conn.sendall(encode({"type": "status", "from": "mst", "kind": "master", "to": m["from"], "protocol": 1, "name": "The Master"}))
+            elif m["type"] == "master-query" and m["to"] == "mst":
+                conn.sendall(encode({"type": "master-report", "from": "mst", "kind": "master", "to": m["from"], "protocol": 1,
+                                     "report": {"stage": "applied"}}))
+
+
+def test_the_old_master_is_turned_away():
+    hub = OldMasterHub()
+    c = CDLink(port=hub.port)
+    c.start()
+    end = time.time() + 3
+    while not c.connected and time.time() < end:
+        time.sleep(0.05)
+    c.refresh(0.3)
+    try:
+        with pytest.raises(RuntimeError, match="Mix Bus"):
+            c.master_report()
     finally:
         c.stop()

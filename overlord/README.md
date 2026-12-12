@@ -13,11 +13,11 @@ clicking around the screen:
 - **Measuring**: loudness (LUFS, range), true peak, clipping, dynamics, tone by band, stereo width
   and phase. Compares your mix to a reference song, and finds stems fighting over the same frequencies.
 
-- **Castle Danger plugins**: joins the Castle Danger Link the Mix System plugins already share,
-  so Claude can read and set The Servant and the other plugins directly, in real units, on
-  any track (REBEL and LOCK are respected). With The Master 1.18 or newer, Claude can read The
-  Master's report and prescription and run its steps (PRESCRIBE, APPLY, REFINE, UPDATE) for you,
-  with your OK before anything changes.
+- **The Castle Danger Mix System**: joins the Castle Danger Link that Mix Bus and the track plugins
+  (Vocals, Guitar, Drums, Bass, Keys) share, so Claude can read and set every track plugin and Mix
+  Bus's built-in Clipper and Glue directly, in real units, read Mix Bus's report and prescription,
+  and run its steps (PRESCRIBE, APPLY, REFINE, UPDATE, POLISH) for you, with your OK before anything
+  changes. The protocol is in `../docs/link-protocol.md`.
 
 Claude can't hear. It mixes the way an engineer with a meter bridge would: change something, bounce,
 measure against a reference, adjust. Your ears make the final call.
@@ -40,8 +40,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 ### 2. Get Overlord
 
 ```sh
-git clone https://github.com/etoney/overlord.git ~/overlord
-cd ~/overlord
+git clone https://github.com/etoney/CD_mix_system.git ~/cd_mix_system
+cd ~/cd_mix_system/overlord
 uv run overlord
 ```
 
@@ -58,7 +58,7 @@ Claude > Settings > Developer > **Edit Config**, and add `overlord` to `claude_d
   "mcpServers": {
     "overlord": {
       "command": "/Users/YOU/.local/bin/uv",
-      "args": ["--directory", "/Users/YOU/overlord", "run", "overlord"]
+      "args": ["--directory", "/Users/YOU/cd_mix_system/overlord", "run", "overlord"]
     }
   }
 }
@@ -109,21 +109,23 @@ tell it what dB the mixer shows (or Claude reads it off your screen). After that
 ### Hands-off: "Mix it"
 
 Put a few finished songs that sound the way you want in a subfolder of `~/Music/Overlord/References`
-(WAV, AIFF, FLAC or MP3). Each subfolder is its own profile in The Master, named after the folder
+(WAV, AIFF, FLAC or MP3). Each subfolder is its own profile in Mix Bus, named after the folder
 (`References/Godsmack/` → "Godsmack"), so you can keep as many as you like and say which one to aim
-at ("mix it with Godsmack"). Keep the songs there if you can: The Master keeps a profile's
-measurements even if you remove them, but it re-measures from the audio when its analysis improves, with The Master on your master bus and The Servant on every track. Then ask Claude to
+at ("mix it with Godsmack"). Keep the songs there if you can: Mix Bus keeps a profile's
+measurements even if you remove them, but it re-measures from the audio when its analysis improves.
+Put Mix Bus last on your master bus and its track plugin on every track (Vocals, Guitar, Drums,
+Bass or Keys, in the first insert slot). Then ask Claude to
 **"mix it"**. Overlord:
 
-1. builds a profile in The Master from your references and aims at it,
-2. sets every Mix System plugin to pass-through and bounces once (The Master and the Servants
+1. builds a profile in Mix Bus from your references and aims at it,
+2. sets every Mix System plugin to pass-through and bounces once (Mix Bus and the track plugins
    listen while it renders, faster than real time),
 3. PRESCRIBEs and shows you the plan, with the reason for every change, and waits. The plan starts
-   with the BALANCE: how far each track's fader should move (The Master 1.20+).
+   with the BALANCE: how far each track's fader should move.
 
 Say go, and it sets the levels first: it moves those faders in the mixer, where you can see and
 adjust them (tracks it can't tell apart on the surface, or whose volume is automated, get the move
-on The Servant's TRIM instead). Then it APPLYs, bounces, REFINEs, bounces the final mix and shows you how close it got to
+on its track plugin's MIX TRIM instead). Then it APPLYs, bounces, REFINEs, bounces the final mix and shows you how close it got to
 your references, range by range. Nothing changes in your plugins before you say go.
 
 ### Asking for anything
@@ -171,38 +173,39 @@ and every copy of Overlord shares them. Overlord uses them automatically when th
 uv run --group dev pytest
 ```
 
-The tests use a pretend Studio Pro (`tests/fake_host.py`), so they run anywhere.
+The tests use a pretend Studio Pro (`tests/fake_host.py`), so they run anywhere. The end-to-end test
+(`tests/test_mix_system_e2e.py`) drives the real Mix Bus and Vocals over the link: build `MixBusLinkHost` and
+`VocalsLinkHost` with CMake and set `CDMS_BUILD_DIR` to the build folder (the cloud build does this).
 
 Bugs: the bug tracker on [castledangermusic.com](https://castledangermusic.com).
 
 ## GAIN STAGE: an even input level on every track (Overlord only)
 
-Before the mix, `gain_stage` sets The Servant's INPUT gain (The Servant 0.12+) so every track reaches its
-plugins at the same level. Studio Pro doesn't show a channel's Input Gain to a Mackie surface, so Overlord
-uses The Servant instead: put it in each track's **first insert slot** and INPUT comes before every other plugin.
-INPUT is plain gain in 32-bit float, so the sound doesn't change.
+Before the mix, `gain_stage` sets each track plugin's INPUT gain so every track reaches its plugins at the same
+level. Studio Pro doesn't show a channel's Input Gain to a Mackie surface, so Overlord uses the track plugin
+instead: put it in each track's **first insert slot** and INPUT comes before every other plugin. INPUT is plain
+gain in 32-bit float, so the sound doesn't change.
 
 1. `gain_stage_listen` plays the song once from the top in Studio Pro (no export, so no clip warning) while every
-   Servant hears its track, then returns the plan. (Or play it through yourself.)
-2. `gain_stage` shows the plan. Each Servant measures its raw recording *before* INPUT, so staging again gives
-   the same answer.
+   track plugin hears its track, then returns the plan. (Or play it through yourself.)
+2. `gain_stage` shows the plan. Each track plugin measures its raw recording *before* INPUT, so staging again
+   gives the same answer.
    - Sustained parts (vocals, guitars, bass, keys) are staged by their average level while playing: -18 dBFS.
    - Drums (role Kick, Snare or Drums) are staged by their hits: -10 dBFS.
    - No track's loudest peak is pushed above -3 dBFS.
-3. `gain_stage(apply=true)` sets INPUT on every Servant in the plan. Then play or bounce again and start the mix.
+3. `gain_stage(apply=true)` sets INPUT on every track plugin in the plan. Then play or bounce again and start the mix.
 
 Stage before PRESCRIBE / `mix_it`: staging after a mix changes the balance.
 
-## POLISH: fine-tune after the mix (Overlord only)
+## POLISH: fine-tune after the mix
 
-After `mix_it` is done:
+Mix Bus has POLISH built in (its sixth step): it notices every plugin control you move by ear after it set
+them, and keeps them. Through Overlord, POLISH also covers what only Overlord can see, the mixer:
 
-1. `polish_start`: Overlord snapshots every fader, pan and Mix System plugin setting.
-2. Fine-tune by ear (or ask Claude: "vocals up a little", "synths further back", "more reverb on the vocal"):
-   faders, pans, the Afterlife send, any plugin control.
-3. `polish_changes` shows what you changed. `polish` turns those changes into locks: The Master never changes
-   them again, listens to your polished mix, brings everything else back to the reference around your moves,
-   REFINEs and exports the final mix. Fader moves lock that track's Servant TRIM; pan moves lock the master
-   bus Dominatrix's WIDTH; any plugin control you moved stays as you set it. Repeat as often as you like;
-   START OVER forgets the locks. (REBEL is still there for taking a whole plugin away from The Master.)
-
+1. `polish_start`: Overlord snapshots every fader and pan.
+2. Fine-tune by ear (or ask Claude: "vocals up a little", "synths further back", "more Glue saturation"):
+   faders, pans, the Afterlife send, any plugin control, Mix Bus's Clipper and Glue.
+3. `polish_changes` shows what you changed. `polish` bounces so Mix Bus hears your polished mix, then Mix Bus
+   keeps every move: the plugin controls you moved, the track's MIX TRIM for a fader move, the Glue's WIDTH
+   for a pan move. It brings everything else back to the reference around them, REFINEs and exports the final
+   mix. Repeat as often as you like; START OVER forgets them.

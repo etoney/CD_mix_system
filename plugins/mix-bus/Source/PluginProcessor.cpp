@@ -855,11 +855,14 @@ std::vector<MasterProcessor::FineTune> MasterProcessor::fineTuning() const
     return out;
 }
 
-void MasterProcessor::requestPolish (std::function<void (const juce::String&)> done)
+void MasterProcessor::requestPolish (std::function<void (const juce::String&)> done, const juce::StringArray& extraLocks, const juce::String& by)
 {
     if (chainStage < 2) { if (done) done ("POLISH comes after APPLY: Mix Bus sets your plugins first, then you fine-tune them by ear."); return; }
+    if (isWaitingForServants()) { if (done) done ("Busy: waiting for the track plugins to finish."); return; }
     const auto moves = fineTuning();
-    if (moves.empty())
+    juce::StringArray extra;
+    for (auto& k : extraLocks) if (k.isNotEmpty() && ! polishLocks.contains (k.toLowerCase())) extra.add (k.toLowerCase());
+    if (moves.empty() && extra.isEmpty())
     {
         if (done) done ("Nothing fine-tuned yet. Change any control on your Mix System plugins by ear (Mix Bus's own CLIPPER and GLUE too), "
                         "play the song through, then press POLISH.");
@@ -871,7 +874,14 @@ void MasterProcessor::requestPolish (std::function<void (const juce::String&)> d
         polishLocks.addIfNotAlreadyThere ((m.kind + "|" + m.track + "|" + m.param).toLowerCase());
         lines.add (m.plugin + " on " + m.track + ": " + m.param.toUpperCase() + "  " + juce::String (m.from, 1) + " > " + juce::String (m.to, 1));
     }
-    const juce::String title = "POLISH: " + juce::String (moves.size()) + " control" + (moves.size() == 1 ? "" : "s") + " you fine-tuned, kept as you set them";
+    for (auto& k : extra)
+    {
+        polishLocks.addIfNotAlreadyThere (k);
+        const auto parts = juce::StringArray::fromTokens (k, "|", "");
+        if (parts.size() == 3) lines.add (peerPluginNameForKind (parts[0]) + " on " + parts[1] + ": " + parts[2].toUpperCase() + " (kept for your " + by + " move in the mixer)");
+    }
+    const int n = (int) moves.size() + extra.size();
+    const juce::String title = "POLISH: " + juce::String (n) + " control" + (n == 1 ? "" : "s") + " you fine-tuned, kept as you set them";
     const juce::String detail = lines.joinIntoString ("\n") + "\nMix Bus never changes these again in this mix and plans everything else around them.";
     requestUpdate ([this, title, detail, done] (const juce::String& err)
     {
@@ -879,6 +889,46 @@ void MasterProcessor::requestPolish (std::function<void (const juce::String&)> d
         if (err.isEmpty()) { chainLog.insert (chainLog.begin(), { "Mix Bus", title, detail, true }); ++linkVersion; }
         if (done) done (err);
     });
+}
+
+juce::String MasterProcessor::peerPluginNameForKind (const juce::String& kind) const
+{
+    if (kind == "servant") return "Track plugin";
+    return mst::plugDisplayName (kind);
+}
+
+bool MasterProcessor::setStage (const juce::String& stage, const juce::var& params, juce::String& error)
+{
+    const auto st = stage.toLowerCase();
+    const juce::String id = st == "clipper" ? kCutId : st == "glue" ? kDomId : juce::String();
+    if (id.isEmpty()) { error = "No stage called '" + stage + "': Mix Bus has CLIPPER and GLUE."; return false; }
+    auto* o = params.getDynamicObject();
+    if (o == nullptr || o->getProperties().isEmpty()) { error = "No controls given for the " + st.toUpperCase() + "."; return false; }
+    const juce::String prefix = id == kCutId ? "cut_" : "dom_";
+    std::map<juce::String, float> set;
+    juce::StringArray unknown;
+    for (auto& pr : o->getProperties())
+    {
+        const auto key = pr.name.toString();
+        if (apvts.getParameter (prefix + key) == nullptr) { unknown.add (key); continue; }
+        set[key] = (float) (double) pr.value;
+    }
+    if (! unknown.isEmpty())
+    {
+        juce::StringArray known;
+        for (auto* rp : getParameters())
+            if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (rp); r != nullptr && r->getParameterID().startsWith (prefix))
+                known.add (r->getParameterID().substring (prefix.length()));
+        error = "The " + st.toUpperCase() + " has no " + unknown.joinIntoString (", ") + ". Its controls: " + known.joinIntoString (", ") + ".";
+        return false;
+    }
+    setInternal (id, set);
+    juce::StringArray what;
+    for (auto& [k, v] : set) what.add (k.toUpperCase() + " " + juce::String (v, 1));
+    chainLog.push_back ({ mst::plugDisplayName (id == kCutId ? "chopshop" : "dominatrix"), "Overlord: " + what.joinIntoString (", "),
+                          "Set directly by Overlord.", true, id });
+    ++linkVersion;
+    return true;
 }
 
 void MasterProcessor::startOver()
@@ -1316,14 +1366,14 @@ juce::String MasterProcessor::applyChain()
 {
     if (! chainPlan.valid) return "Press PRESCRIBE first.";
     const auto st = chainStatus();
+    // a bus plugin that isn't there (The Freak, say) never holds the rest up: its part is left out and the log says so
     juce::StringArray missing;
     for (auto& s : st) if (! s.linked) missing.add (s.name);
-    if (! missing.isEmpty())
-        return "Put " + missing.joinIntoString (" and ") + " on the master bus (before Mix Bus) first. If more than one copy is open, play a few seconds so Mix Bus can tell which one is on the bus.";
 
     chainLog.clear();
     for (auto& s : st)
     {
+        if (! s.linked) continue;
         const auto* step = chainPlan.step (s.kind);
         const auto peer = peers.at (s.peerId);   // a copy: setting an internal stage refreshes its entry
         sendSet (s.peerId, step->params, "Mix Bus: " + chainPlan.genreName + " prescription");
@@ -1375,6 +1425,9 @@ juce::String MasterProcessor::applyChain()
 
     for (auto& c : chainPlan.changes)
     {
+        bool skipped = false;
+        for (auto& s : st) if (s.kind == c.plugin && ! s.linked) skipped = true;
+        if (skipped) continue;
         juce::String title = c.label;
         if (c.plugin != "master")
         {
@@ -1385,6 +1438,9 @@ juce::String MasterProcessor::applyChain()
         else title << "  " << c.unit;
         chainLog.push_back ({ mst::plugDisplayName (c.plugin), title, c.why, c.plugin == "master" });
     }
+    for (auto& name : missing)
+        chainLog.push_back ({ name, "NOT ON THE MASTER BUS: LEFT OUT",
+                              "The prescription asked for " + name + " on the master bus, before Mix Bus. Everything else is set; add it and press UPDATE to bring its part in.", true });
     for (auto& t : chainPlan.tracks)
     {
         const bool there = peers.count (t.id) > 0;
@@ -1654,6 +1710,45 @@ juce::var MasterProcessor::linkReport() const
         for (auto& k : polishLocks) pl.add (k);
         o->setProperty ("polish_locks", pl);   // POLISH: "kind|track|param" kept as you set them
     }
+    o->setProperty ("system", "Castle Danger Mix System");
+    o->setProperty ("link_version", 2);
+    {   // Mix Bus's own stages, controls in real units (set them with the set-stage command)
+        auto* bi = new juce::DynamicObject();
+        for (auto [id, name] : { std::pair<const char*, const char*> { kCutId, "clipper" }, { kDomId, "glue" } })
+            if (auto it = peers.find (id); it != peers.end()) bi->setProperty (name, it->second.params);
+        o->setProperty ("built_in", juce::var (bi));
+    }
+    {   // what you've moved by ear since Mix Bus last set it: POLISH keeps these
+        juce::Array<juce::var> ft;
+        for (auto& f : fineTuning())
+        {
+            auto* x = new juce::DynamicObject();
+            x->setProperty ("plugin", f.plugin); x->setProperty ("track", f.track); x->setProperty ("control", f.param);
+            x->setProperty ("from", f.from); x->setProperty ("to", f.to);
+            ft.add (juce::var (x));
+        }
+        o->setProperty ("fine_tuning", ft);
+    }
+    {   // every Mix System track plugin Mix Bus hears
+        juce::Array<juce::var> tp;
+        for (auto& [id, p] : peers)
+        {
+            if (p.kind != "servant") continue;
+            auto* x = new juce::DynamicObject();
+            x->setProperty ("plugin", peerPluginName (id, p.kind));
+            x->setProperty ("track", p.extra.getProperty ("track", ""));
+            x->setProperty ("role", p.extra.getProperty ("role", ""));
+            x->setProperty ("heard_seconds", p.extra.getProperty ("seconds", 0.0));
+            if (auto in = p.extra.getProperty ("input", {}); in.isObject())
+            {
+                x->setProperty ("input_level_db", in.getProperty ("levelDb", -120.0));
+                x->setProperty ("input_gain_db", in.getProperty ("gainDb", 0.0));
+            }
+            x->setProperty ("mix_trim_db", p.params.getProperty ("trim", 0.0));
+            tp.add (juce::var (x));
+        }
+        o->setProperty ("track_plugins", tp);
+    }
     o->setProperty ("waiting_for_servants", isWaitingForServants());
     o->setProperty ("listening", isListening());
     o->setProperty ("output", headroomMode() ? "-6 dB (headroom for a separate mastering step)" : "-1 dB (finished master)");
@@ -1872,21 +1967,32 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
     }
     else if (cmd == "polish")
     {
-        // Overlord: the controls you fine-tuned after the mix ("locks": [{kind, track, param}], "clear": true to forget
-        // them). From now on The Master never changes those; with a prescription in place it plans again from what it
-        // has just heard and brings everything else back to the reference around your moves.
+        // POLISH from Overlord. Mix Bus finds every plugin control you moved by ear itself (its Clipper and Glue
+        // too); Overlord adds what only it can see, your fader and pan moves, as "locks": [{kind, track, param}].
+        // "clear": true forgets the earlier POLISH first. Then Mix Bus plans the rest of the mix around them.
         if (chainStage == 0) { finish ("POLISH comes after the mix: PRESCRIBE and APPLY first."); return; }
         if ((bool) m.getProperty ("clear", false)) polishLocks.clear();
+        juce::StringArray extra;
         if (auto* list = m.getProperty ("locks", {}).getArray())
             for (auto& v : *list)
             {
-                const auto kind = v.getProperty ("kind", "").toString(), track = v.getProperty ("track", "").toString(), param = v.getProperty ("param", "").toString();
-                if (kind.isNotEmpty() && track.isNotEmpty() && param.isNotEmpty()) polishLocks.addIfNotAlreadyThere ((kind + "|" + track + "|" + param).toLowerCase());
+                auto kind = v.getProperty ("kind", "").toString().toLowerCase(), track = v.getProperty ("track", "").toString();
+                const auto param = v.getProperty ("param", "").toString();
+                if (kind == "glue" || kind == "clipper")   // Mix Bus's own stages: no track needed
+                {
+                    const juce::String id = kind == "glue" ? kDomId : kCutId;
+                    kind = kind == "glue" ? "dominatrix" : "chopshop";
+                    if (auto it = peers.find (id); it != peers.end()) track = it->second.extra.getProperty ("track", "Main").toString();
+                }
+                if (kind.isNotEmpty() && track.isNotEmpty() && param.isNotEmpty()) extra.add ((kind + "|" + track + "|" + param).toLowerCase());
             }
-        if (isWaitingForServants()) { finish ("Busy: waiting for the track plugins to finish."); return; }
-        chainLog.push_back ({ "Overlord", "POLISH: " + juce::String (polishLocks.size()) + " control" + (polishLocks.size() == 1 ? "" : "s") + " kept as you set them",
-                              "Your fine-tuning after the mix. Mix Bus plans the rest around it.", true });
-        requestUpdate (finish);
+        requestPolish (finish, extra, "fader / pan");
+    }
+    else if (cmd == "set-stage")
+    {
+        juce::String err;
+        setStage (m.getProperty ("stage", "").toString(), m.getProperty ("params", {}), err);
+        finish (err);
     }
     else if (cmd == "measure-again") { resetAnalysis(); finish ({}); }
     else if (cmd == "start-over") { startOver(); finish ({}); }

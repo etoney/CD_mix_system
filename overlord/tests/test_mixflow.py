@@ -1,4 +1,4 @@
-"""mix_it end to end against a pretend Master (Castle Danger Link) with the Studio Pro export faked."""
+"""mix_it end to end against a pretend Mix Bus and track plugins (Castle Danger Link) with the Studio Pro export faked."""
 import json
 from pathlib import Path
 import socket
@@ -30,6 +30,9 @@ class MasterHub:
         self.broken = set()   # profiles The Master lists but won't take (like the Earshot bug)
         self.stage = "not prescribed"
         self.profiles = []
+        self.fine_tuning = []
+        # the track plugins on the link: (id, name, track)
+        self.tracks = [("vox", "Vocals", "LVox01"), ("syn", "Keys", "21_Synth1"), ("drm", "Drums", "Drums")]
         threading.Thread(target=self.serve, daemon=True).start()
 
     def frames(self, conn):
@@ -46,24 +49,31 @@ class MasterHub:
                 yield json.loads(buf[8:8 + size]); buf = buf[8 + size:]
 
     def report(self):
-        return {"stage": self.stage, "next_step": "APPLY", "compared_with": self.genre, "my_profiles": self.profiles,
+        return {"system": "Castle Danger Mix System", "stage": self.stage, "next_step": "APPLY", "compared_with": self.genre,
+                "my_profiles": self.profiles,
                 "report": {"score": 60, "items": [{"type": "FIX", "title": "DIGITAL CLIPPING"}]},
-                "master_bus_status": [{"plugin": "Dominatrix", "linked": True}],
-                "your_tracks": [{"track": "Drums", "plugin": "The Servant", "linked": True}],
-                "prescription": {"master_bus": [{"plugin": "Dominatrix", "role": "glue"}],
-                                 "tracks": [{"track": "Drums", "plugin": "The Servant", "summary": "TRIM -3.0", "why": ["TRIM -3.0 dB"]}],
+                "master_bus_status": [{"plugin": "Glue", "linked": True}],
+                "built_in": {"clipper": {"mix": 0.0}, "glue": {"width": 100.0, "outputDb": -4.9}},
+                "track_plugins": [{"plugin": name, "track": track} for _, name, track in self.tracks],
+                "fine_tuning": self.fine_tuning,
+                "your_tracks": [{"track": "Drums", "plugin": "Drums", "linked": True}],
+                "prescription": {"master_bus": [{"plugin": "Glue", "role": "glue"}],
+                                 "tracks": [{"track": "Drums", "plugin": "Drums", "summary": "TRIM -3.0", "why": ["TRIM -3.0 dB"]}],
                                  "balance_faders": [{"track": "Drums", "role": "Drums", "fader_change_db": -3.0, "done": self.faders_done}],
                                  "asked_to_add": [], "cant_fix": []},
-                "what_i_changed": [{"plugin": "Dominatrix", "title": "DISCIPLINE 25", "confirmed": True}]}
+                "what_i_changed": [{"plugin": "Glue", "title": "DISCIPLINE 25", "detail": "", "confirmed": True}]}
 
     def serve(self):
         conn, _ = self.srv.accept()
         def send(m):
             conn.sendall(encode({"from": "mst", "kind": "master", "protocol": 1, **m}))
-        send({"type": "status", "to": "*", "name": "The Master"})
+        send({"type": "status", "to": "*", "name": "Mix Bus"})
         for m in self.frames(conn):
             if m["type"] == "hello":
-                send({"type": "status", "to": m["from"], "name": "The Master"})
+                send({"type": "status", "to": m["from"], "name": "Mix Bus"})
+                for pid, name, track in self.tracks:
+                    conn.sendall(encode({"type": "status", "from": pid, "kind": "servant", "protocol": 1, "to": m["from"], "name": name,
+                                         "params": {"trim": 0.0}, "extra": {"track": track, "chain": name.lower()}}))
             elif m["type"] == "master-query":
                 send({"type": "master-report", "to": m["from"], "report": self.report()})
             elif m["type"] == "master-command":
@@ -196,13 +206,23 @@ def test_unreadable_reference_doesnt_stop_the_plan(setup):
     assert any("couldn't read reference 01 Wait.m4a" in line for line in st["progress"])
 
 
-def test_refuses_without_new_master(setup, monkeypatch):
+def test_refuses_the_old_master(setup, monkeypatch):
     cd, hub, refs, n = setup
-    monkeypatch.setattr(hub, "report", lambda: {"stage": "x"})  # an older Master: no my_profiles
+    monkeypatch.setattr(hub, "report", lambda: {"stage": "x"})  # the old The Master: not the Mix System
     job = mixflow.MixJob(cd)
     job.start("plan", str(refs), None)
     st = wait(job)
-    assert st["state"] == "failed" and "1.19" in st["error"]
+    assert st["state"] == "failed" and "Mix Bus" in st["error"]
+    assert "start-over" not in hub.commands
+
+
+def test_refuses_without_track_plugins(setup, monkeypatch):
+    cd, hub, refs, n = setup
+    hub.tracks = []
+    job = mixflow.MixJob(cd)
+    job.start("plan", str(refs), None)
+    st = wait(job)
+    assert st["state"] == "failed" and "no track plugins" in st["error"]
 
 
 def test_stops_when_the_bounce_is_only_part_of_the_song(setup, monkeypatch):
@@ -217,39 +237,37 @@ def test_stops_when_the_bounce_is_only_part_of_the_song(setup, monkeypatch):
     assert "prescribe" not in hub.commands   # no plan from part of the song
 
 
-def test_polish_locks_your_moves_and_runs_the_pass(setup, monkeypatch, tmp_path):
+def test_polish_keeps_your_moves_and_runs_the_pass(setup, monkeypatch, tmp_path):
     cd, hub, refs, n = setup
     monkeypatch.setattr(mixflow.config, "data_dir", lambda: tmp_path)
     monkeypatch.setattr(export, "_session_name", lambda: "The Apprehended")
     surface = {"LVox01": {"fader_db": 4.0, "pan_ring": 6}, "21_Synt": {"fader_db": -10.5, "pan_ring": 6},
                "Gtr L": {"fader_db": -3.0, "pan_ring": 6}}
-    plugins = {"servant|LVox01": {"trim": 3.0, "comp": 47.0}, "servant|21_Synth1": {"trim": -5.0},
-               "afterlife|LVox01": {"rv_send": 12.0, "rv_decay": 1.8}, "dominatrix|Main": {"width": 100.0, "outputDb": -4.9}}
     job = mixflow.MixJob(cd, balance=None, snapshot=lambda: json.loads(json.dumps(surface)))
-    monkeypatch.setattr(job, "_plugin_settings", lambda: json.loads(json.dumps(plugins)))
     with pytest.raises(RuntimeError, match="no POLISH snapshot"):
         job.start("polish", None, None)
     job.polish_start()
-    # you fine-tune: vocal up 1.5 dB, a synth back 3 dB, a guitar panned left, more reverb
+    hub.stage = "applied"
+    job.start("polish", None, None)
+    st = wait(job, ("done", "failed"))
+    assert st["state"] == "failed" and "nothing fine-tuned" in st["error"]   # nothing moved yet: nothing to keep
+    # you fine-tune: vocal up 1.5 dB, a synth back 3 dB, a guitar panned left, more Glue saturation
     surface["LVox01"]["fader_db"] = 5.5
     surface["21_Synt"]["fader_db"] = -13.5
     surface["Gtr L"]["pan_ring"] = 2
-    plugins["afterlife|LVox01"]["rv_send"] = 18.0
+    hub.fine_tuning = [{"plugin": "Glue", "track": "Main", "control": "saturation", "from": 20.0, "to": 35.0}]   # Mix Bus spotted it
     d = job.polish_diff()
     locks = {(l["kind"], l["track"], l["param"]) for l in d["locks"]}
-    assert ("servant", "LVox01", "trim") in locks and ("servant", "21_Synth1", "trim") in locks
-    assert ("afterlife", "LVox01", "rv_send") in locks and ("dominatrix", "Main", "width") in locks
-    assert ("afterlife", "LVox01", "rv_decay") not in locks          # untouched controls stay The Master's
-    assert len(d["faders"]) == 2 and len(d["pans"]) == 1
-    hub.stage = "applied"
+    # Overlord sends what only it can see: the MIX TRIM your fader moves need kept, the Glue's WIDTH for your pan
+    assert locks == {("servant", "LVox01", "trim"), ("servant", "21_Synth1", "trim"), ("glue", "", "width"), ("glue", "", "bassMono")}
+    assert len(d["faders"]) == 2 and len(d["pans"]) == 1 and d["settings"][0]["param"] == "saturation"
     job.start("polish", None, None)
     st = wait(job, ("done", "failed"))
     assert st["state"] == "done", st
     i = hub.commands.index("polish")
     assert hub.commands[i:] == ["polish", "refine"]
-    sent = {(l["kind"], l["track"], l["param"]) for l in hub.extras[i]["locks"]}
-    assert sent == locks
-    assert st["result"]["your_moves"]["settings"][0]["param"] == "rv_send"
+    assert {(l["kind"], l["track"], l["param"]) for l in hub.extras[i]["locks"]} == locks
+    assert st["result"]["your_moves"]["settings"][0]["param"] == "saturation"
 
 
 def test_polish_snapshot_is_per_song(setup, monkeypatch, tmp_path):
@@ -258,7 +276,6 @@ def test_polish_snapshot_is_per_song(setup, monkeypatch, tmp_path):
     song = {"name": "Song A"}
     monkeypatch.setattr(export, "_session_name", lambda: song["name"])
     job = mixflow.MixJob(cd, balance=None, snapshot=lambda: {"Vox": {"fader_db": 0.0, "pan_ring": 6}})
-    monkeypatch.setattr(job, "_plugin_settings", lambda: {})
     job.polish_start()
     song["name"] = "Song B"
     job2 = mixflow.MixJob(cd, balance=None, snapshot=lambda: {})

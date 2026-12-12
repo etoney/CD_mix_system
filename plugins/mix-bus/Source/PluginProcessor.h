@@ -142,6 +142,7 @@ public:
     std::vector<TrackStatus> trackStatus() const;   // linked Servants, Dead Air plugins and Flatliners + what the prescription does to each
     // a track plugin's name: a Mix System track plugin says what it is ("Vocals", "Guitar"); others by kind
     juce::String peerPluginName (const juce::String& id, const juce::String& kind) const;
+    juce::String peerPluginNameForKind (const juce::String& kind) const;
     static bool isTrackKind (const juce::String& k) { return k == "servant" || k == "buzzkill" || k == "flatliner" || k == "lowblow" || k == "afterlife"; }
     // a plugin sitting on a track: the track-only kinds, plus a Cutthroat or Dominatrix whose DAW track
     // name matches a Servant's track (on a drum track / the bass), as opposed to the master bus
@@ -239,7 +240,9 @@ public:
     // them all as you set them and plans the rest of the mix around them.
     struct FineTune { juce::String peerId, kind, track, plugin, param; double from = 0, to = 0; };
     std::vector<FineTune> fineTuning() const;
-    void requestPolish (std::function<void (const juce::String&)> done);
+    // extraLocks: "kind|track|param" Overlord adds for your fader and pan moves (it sees the mixer; Mix Bus doesn't)
+    void requestPolish (std::function<void (const juce::String&)> done, const juce::StringArray& extraLocks = {}, const juce::String& by = "Mix Bus");
+    bool setStage (const juce::String& stage, const juce::var& params, juce::String& error);   // Overlord: "clipper" / "glue", controls as the report names them
     const juce::StringArray& getPolishLocks() const { return polishLocks; }
 private:
     std::map<juce::String, juce::var> confirmedSettings;   // peer id > every control as the plugin confirmed after Mix Bus set it

@@ -1,12 +1,12 @@
 """GAIN STAGE: every track reaches its plugins at an even level.
 
-The Servant (0.12+) measures the raw recording before its INPUT gain: the average level while the part
+Each track plugin (Vocals, Guitar, Drums, Bass, Keys) measures the raw recording before its INPUT gain: the average level while the part
 plays, how loud its hits get (95th percentile of 50 ms peaks), and its highest peak. Because the reading
 is taken before INPUT, it doesn't change when INPUT does, so staging again gives the same answer.
 
 Sustained parts (vocals, guitars, bass, keys) are staged by their average level, drums (Kick, Snare,
 Drums) by their hits. No track's loudest peak is pushed above PEAK_CEILING_DB. INPUT is plain gain in
-32-bit float, so it doesn't change the sound. Put The Servant in each track's first insert slot so INPUT
+32-bit float, so it doesn't change the sound. Put the track plugin in each track's first insert slot so INPUT
 comes before every other plugin.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from __future__ import annotations
 TARGET_DB = -18.0          # average level while playing (dBFS RMS), the usual analog-style staging level
 DRUM_HITS_DB = -10.0       # where drum hits should land (dBFS peak)
 PEAK_CEILING_DB = -3.0     # never push a track's loudest peak above this
-MIN_SECONDS = 5.0          # how much of the part The Servant must have heard
+MIN_SECONDS = 5.0          # how much of the part the track plugin must have heard
 STEP_DB = 0.5              # round to half a dB; smaller changes are left alone
 DRUM_ROLES = {"kick", "snare", "drums"}
 
@@ -30,7 +30,7 @@ def plan(servants: list[dict], target_db: float = TARGET_DB, drum_hits_db: float
         track = s.get("track") or s.get("id")
         inp = s.get("input")
         if not isinstance(inp, dict):
-            skipped.append({"track": track, "why": "this Servant is older than 0.12 and has no INPUT gain: update the Mix System"})
+            skipped.append({"track": track, "why": "this track plugin reports no INPUT gain: update the Mix System"})
             continue
         secs = float(inp.get("seconds") or 0)
         if secs < MIN_SECONDS:

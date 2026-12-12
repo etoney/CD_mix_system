@@ -1,0 +1,84 @@
+# Castle Danger Link: the Mix System protocol
+
+How Mix Bus, the track plugins and Overlord talk. The plugins' side is `shared/CDLink.h` and `shared/TrackLink.h`;
+Overlord's side is `overlord/src/overlord/cdlink.py`. Change them together, and keep this page in step.
+
+## Transport
+
+- TCP on `127.0.0.1:47391`. The first plugin to load listens (the hub); every other plugin, and Overlord, connects
+  to it. The hub relays every message to everyone. If the hub's plugin is removed, another plugin takes over.
+- Each frame: 4-byte magic `0xCDA51701`, 4-byte payload length (both little-endian), then UTF-8 JSON.
+- Every message carries `type`, `from` (a per-instance id, new each time the DAW opens the project), `kind`,
+  `to` (an id, or `*` for everyone) and `protocol` (1).
+
+## Who is on the link
+
+| kind | who | notes |
+|---|---|---|
+| `master` | **Mix Bus** | the master-bus brain. Its CLIPPER and GLUE are built in (not separate plugins on the link) |
+| `servant` | **Vocals, Guitar, Drums, Bass, Keys** | `extra.chain` says which (`"vocals"`, `"guitar"`...); `name` is its display name |
+| `overlord` | **Overlord** | a client only: it never becomes the hub and never sends `status` |
+| `testhost` | the end-to-end test hosts | test only (`shared/LinkHost.h`) |
+
+The kind `servant` is historical: Mix Bus plans every track plugin the way it planned The Servant, so the track
+plugins speak The Servant's language.
+
+## Plugin messages
+
+- `hello` — anyone may send it; every plugin answers with a `status` to the sender.
+- `status` (4 times a second, to `*`): `name`, `version`, `params` (every control, real units), `env` (level
+  fingerprint), `extra`.
+  - track plugin `extra`: `track` (DAW track name), `role` (Servant role names: Lead Vocal, Backing Vocals, Lead
+    Guitar, Rhythm Guitar, Bass, Kick, Snare, Drums, Keys / Pads, Other), `chain`, `bandPow` (10 bands, mean power
+    of what leaves the track), `pow`, `peak`, `seconds` (heard), `sib` {p50, p95, perMin, seconds, hz}, `trans`
+    {p95, seconds}, `noise` {floorDb, loudDb, humHz, humDb, humSeconds, quietSeconds, seconds}, `input` {levelDb,
+    hitDb, peakDb, seconds, gainDb} (the raw recording before INPUT: gain staging), `listening` (always false),
+    `finished` (the last PRESCRIBE sequence it answered).
+- `set` {params, note} to one plugin — applied exactly as if the knobs were turned. The answer is `applied`
+  {params, changed} to the sender. `changed` lists controls under the names they were sent as.
+- `bye` — a plugin is going away.
+
+### Track plugin controls, as Mix Bus and Overlord name them
+
+| control | Vocals | Guitar | Drums | Bass |
+|---|---|---|---|---|
+| `input` (dB, gain staging) | INPUT | INPUT | INPUT | INPUT |
+| `toneOn`, `t1..t6` `f`/`g`/`q` (MIX FIT) | MIX FIT | MIX FIT | MIX FIT | MIX FIT |
+| `trim` (MIX TRIM, dB) | MIX TRIM | MIX TRIM | MIX TRIM | MIX TRIM |
+| `comp` % with `compOn` 1 | LEVELER PEAKS | GLUE | GLUE | LEVELER SQUEEZE |
+| `deess` % with `deessOn` 1, `deessHz` | DE-ESS | — | — | — |
+| `transAtk` / `transSus` -100..100 with `transOn` 1 | — | — | ATTACK / SUSTAIN | — |
+| `role` | ROLE (0 = AUTO) | | | |
+
+An OFF (`compOn` 0, `deessOn` 0, `transOn` 0) never switches off the plugin's own stage. Anything a track plugin
+doesn't have is ignored; its own controls can also be set by their own ids. Presets never change ROLE or MIX FIT /
+MIX TRIM.
+
+## Mix Bus messages (Overlord to Mix Bus)
+
+- `master-query` → `master-report` {report}
+- `master-command` {command, value?, ...} → `master-result` {command, ok, error?, report} once the step is done
+  (PRESCRIBE and UPDATE wait for the track plugins first)
+
+### Commands
+
+| command | what |
+|---|---|
+| `prescribe`, `update`, `apply`, `refine` | exactly Mix Bus's buttons. APPLY never waits for a missing optional bus plugin (The Freak): its part is left out and logged |
+| `polish` {locks?, clear?} | keeps every control the user moved since Mix Bus set it (Mix Bus finds them itself), plus Overlord's `locks` [{kind, track, param}] for what only Overlord can see (fader moves → `servant`/track/`trim`; pans → `glue`/`width`, `bassMono`). Then plans the rest around them |
+| `set-stage` {stage: `clipper`/`glue`, params} | sets Mix Bus's built-in stages directly (controls as `built_in` lists them) |
+| `faders-done` {tracks} | Overlord moved these BALANCE faders in the mixer |
+| `measure-again`, `start-over` | clear what was heard / everything back to neutral |
+| `genre` value | a genre or My Profiles name, or `auto` |
+| `output` value | `-6` or `-1` (dB) |
+| `listen` value | `on` / `off` |
+| `make-profile` value + songs | a My Profiles profile from songs on this computer |
+
+### The report
+
+`system` ("Castle Danger Mix System" — Overlord refuses anything else), `link_version` (2), `stage`, `next_step`,
+`update_pending`, `heard` / `heard_after`, `report` / `report_after` (score and items), `compared_with`, `genres`,
+`my_profiles`, `prescription` {master_bus, changes, tracks, balance_faders, asked_to_add, notes, cant_fix},
+`built_in` {clipper, glue}, `track_plugins` [{plugin, track, role, heard_seconds, input_level_db, input_gain_db,
+mix_trim_db}], `fine_tuning` [{plugin, track, control, from, to}], `polish_locks` ["kind|track|param"],
+`master_bus_status`, `your_tracks`, `what_i_changed` (the change log), `output`, `listening`.

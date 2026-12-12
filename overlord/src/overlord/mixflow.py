@@ -1,18 +1,19 @@
 """mix_it: the whole Mix System loop as one job, with one approval in the middle.
 
-    plan   1. check: Studio Pro, The Master (1.19+), the Servants, the master bus
-           2. references folder -> a My Profiles profile in The Master (measured), and aim at it
+    plan   1. check: Studio Pro, Mix Bus on the master bus, the track plugins
+           2. references folder -> a My Profiles profile in Mix Bus (measured), and aim at it
            3. START OVER (every Mix System plugin to pass-through, measurements cleared)
-           4. listen: an offline export (The Master and every Servant measure the bounce as it renders)
+           4. listen: an offline export (Mix Bus and every track plugin measure the bounce as it renders)
            5. PRESCRIBE, compare the bounce to the references -> the plan, for the user to approve
     apply  6. BALANCE: the level moves on the track faders first (visible in the mixer), then
-              APPLY, export (The Master hears the result), REFINE, final export
+              APPLY, export (Mix Bus hears the result), REFINE, final export
            7. compare the final bounce to the references, before vs after
-    polish (after the mix, Overlord only)
-           polish_start: a snapshot of every fader, pan and Mix System plugin setting
-           (you fine-tune by ear: faders, pans, Afterlife send, any plugin control)
-           polish: the differences become locks The Master never changes; it listens again, plans
-              the rest around your moves (UPDATE), REFINE, final export, compare to the references
+    polish (after the mix)
+           polish_start: a snapshot of every fader and pan (Mix Bus keeps track of the plugin settings itself)
+           (you fine-tune by ear: faders, pans, Afterlife send, any plugin control, Mix Bus's Clipper and Glue)
+           polish: Mix Bus keeps every plugin control you moved, plus what your fader and pan moves need kept
+              (the track's MIX TRIM, the Glue's WIDTH); it listens again, plans the rest around your moves,
+              REFINE, final export, compare to the references
 
 Runs on a background thread; mix_status() reports progress and the result.
 """
@@ -32,7 +33,7 @@ from .cdlink import CDLink
 DEFAULT_REFS = Path.home() / "Music" / "Overlord" / "References"
 # The listening pass comes before the balance, so the raw sum of every track can run over 0 dBFS and
 # Studio Pro stops on its clip dialog. The main fader comes after the master-bus plugins in Studio Pro,
-# so pulling it down keeps the bounce clean while The Master, Cutthroat and Dominatrix still hear the
+# so pulling it down keeps the bounce clean while Mix Bus (its Clipper and Glue included) still hears the
 # whole mix at full level. It goes back as soon as the bounce is done.
 LISTEN_PULL_DB = 12.0
 
@@ -89,7 +90,7 @@ class MixJob:
     PLAY_LED, LOOP_LED = 0x5E, 0x56
 
     def _gain_listen(self, target_db: float = gainstage.TARGET_DB, drum_hits_db: float = gainstage.DRUM_HITS_DB) -> None:
-        """Play the song once from the top (no export, so no clip warning) while every Servant measures its
+        """Play the song once from the top (no export, so no clip warning) while every track plugin measures its
         raw recording, then work out the GAIN STAGE plan. Nothing is changed: apply it with gain_stage."""
         t = self.transport
         if t is None:
@@ -100,7 +101,7 @@ class MixJob:
                                "play it through yourself, then run gain_stage")
         servants = [p for p in self.cd.plugins() if p.kind == "servant"]
         if not servants:
-            raise RuntimeError("no Servants are reporting on Castle Danger Link")
+            raise RuntimeError("no track plugins (Vocals, Guitar, Drums, Bass, Keys) are reporting on Castle Danger Link")
         leds = t.leds()
         if leds.get(self.PLAY_LED):
             t.press("stop"); time.sleep(0.5)
@@ -110,7 +111,7 @@ class MixJob:
         for p in servants:
             self.cd.send({"type": "measure-reset"}, to=p.id)
         t.to_zero(); time.sleep(0.4)
-        self._say(f"playing the song from the top ({secs:.0f} s) while {len(servants)} Servants listen")
+        self._say(f"playing the song from the top ({secs:.0f} s) while {len(servants)} track plugins listen")
         t.press("play")
         try:
             end, nxt = time.time() + secs + 3.0, time.time() + 30
@@ -124,7 +125,7 @@ class MixJob:
             t.to_zero()
             if loop_was_on:
                 t.press("cycle")
-        time.sleep(1.0)   # the Servants' last status
+        time.sleep(1.0)   # the track plugins' last status
         plan = gainstage.plan(gainstage.servants_from_link(self.cd), target_db, drum_hits_db)
         self._say(f"heard it: {len(plan['moves'])} tracks to stage, {len(plan['skipped'])} left as they are")
         with self.lock:
@@ -136,30 +137,20 @@ class MixJob:
     def _polish_path() -> Path:
         return config.data_dir() / "polish.json"
 
-    def _plugin_settings(self) -> dict:
-        """kind|track -> settings of every linked Mix System plugin (The Master itself left out)."""
-        self.cd.refresh()
-        out = {}
-        for p in self.cd.plugins():
-            if p.kind in ("master", "overlord"):
-                continue
-            track = (p.extra or {}).get("track") or ""
-            out[f"{p.kind}|{track}"] = {k: v for k, v in (p.params or {}).items() if isinstance(v, (int, float)) and k != "rebel"}
-        return out
-
     def polish_start(self) -> dict:
-        """Snapshot the mix as the system left it: faders, pans and every Mix System plugin setting."""
+        """Snapshot the mixer as the system left it: every fader and pan. (Mix Bus keeps track of the plugin
+        settings itself: every control the user moves after it set them is in its report's fine_tuning.)"""
         if self.state == "running":
             raise RuntimeError("mix_it is running: wait for it to finish")
         if self.snapshot is None:
             raise RuntimeError("POLISH needs the control surface (Overlord's MIDI ports): it reads your fader and pan moves")
-        snap = {"song": export._session_name(), "time": time.time(), "faders": self.snapshot(), "plugins": self._plugin_settings()}
+        snap = {"song": export._session_name(), "time": time.time(), "faders": self.snapshot()}
         path = self._polish_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(snap, indent=1))
         self.polish_snap = snap
-        return {"song": snap["song"], "tracks": len(snap["faders"]), "plugins": len(snap["plugins"]),
-                "next": "Fine-tune by ear (faders, pans, Afterlife send, any plugin control), then run polish."}
+        return {"song": snap["song"], "tracks": len(snap["faders"]),
+                "next": "Fine-tune by ear (faders, pans, Afterlife send, any plugin control, Mix Bus's Clipper and Glue), then run polish."}
 
     def _load_polish(self) -> bool:
         snap = getattr(self, "polish_snap", None)
@@ -175,39 +166,29 @@ class MixJob:
         return True
 
     def polish_diff(self) -> dict:
-        """What you changed since polish_start: fader and pan moves, plugin settings. And the locks for The Master."""
+        """What you changed: fader and pan moves since polish_start (from the surface), every plugin control
+        moved since Mix Bus set it (Mix Bus's fine_tuning). And the locks Overlord adds for your fader and pan
+        moves: Mix Bus can't see the mixer, so it's told which of its controls would undo them."""
         snap = self.polish_snap
         now_f = self.snapshot() if self.snapshot else {}
-        now_p = self._plugin_settings()
-        faders, pans, settings, locks = [], [], [], []
-        servant_tracks = {k.split("|", 1)[1] for k in now_p if k.startswith("servant|")}
+        faders, pans, locks = [], [], []
+        self.cd.refresh()
+        track_names = [(p.extra or {}).get("track") or "" for p in self.cd.plugins() if p.kind == "servant"]
         for name, was in snap["faders"].items():
             cur = now_f.get(name)
             if not cur:
                 continue
             if was.get("fader_db") is not None and cur.get("fader_db") is not None and abs(cur["fader_db"] - was["fader_db"]) >= 0.25:
                 faders.append({"track": name, "from_db": was["fader_db"], "to_db": cur["fader_db"]})
-                match = next((t for t in servant_tracks if t == name or t.startswith(name) or name.startswith(t[:7])), None)
-                if match:   # The Servant's TRIM would undo a level you set
+                match = next((t for t in track_names if t and (t == name or t.startswith(name) or name.startswith(t[:7]))), None)
+                if match:   # the track plugin's MIX TRIM would undo a level you set
                     locks.append({"kind": "servant", "track": match, "param": "trim"})
             if was.get("pan_ring") and cur.get("pan_ring") and was["pan_ring"] != cur["pan_ring"]:
                 pans.append({"track": name, "from": was["pan_ring"], "to": cur["pan_ring"]})
-        if pans:   # your stereo picture: Dominatrix's WIDTH on the master bus stays as it is
-            for key in now_p:
-                if key.startswith("dominatrix|") and key.split("|", 1)[1].lower() in ("main", "master", ""):
-                    locks += [{"kind": "dominatrix", "track": key.split("|", 1)[1], "param": "width"},
-                              {"kind": "dominatrix", "track": key.split("|", 1)[1], "param": "bassMono"}]
-        for key, was in snap["plugins"].items():
-            cur = now_p.get(key)
-            if not cur:
-                continue
-            kind, track = key.split("|", 1)
-            for param, v in was.items():
-                nv = cur.get(param)
-                if nv is None or abs(nv - v) <= max(1e-3, abs(v) * 1e-3):
-                    continue
-                settings.append({"plugin": kind, "track": track, "param": param, "from": v, "to": nv})
-                locks.append({"kind": kind, "track": track, "param": param})
+        if pans:   # your stereo picture: the Glue's WIDTH and BASS MONO on the master bus stay as they are
+            locks += [{"kind": "glue", "track": "", "param": "width"}, {"kind": "glue", "track": "", "param": "bassMono"}]
+        settings = [{"plugin": f.get("plugin"), "track": f.get("track"), "param": f.get("control"), "from": f.get("from"), "to": f.get("to")}
+                    for f in (self.cd.master_report().get("fine_tuning") or [])]
         seen, unique = set(), []
         for l in locks:
             k = (l["kind"], l["track"].lower(), l["param"])
@@ -220,18 +201,18 @@ class MixJob:
         diff = self.polish_diff()
         moves = len(diff["faders"]) + len(diff["pans"]) + len(diff["settings"])
         if not moves:
-            raise RuntimeError("nothing fine-tuned since polish_start: move a fader, a pan or a plugin control first")
+            raise RuntimeError("nothing fine-tuned since the mix: move a fader, a pan or a plugin control first")
         for f in diff["faders"]:
             self._say(f"  your fader {f['track']}: {f['from_db']:+.1f} -> {f['to_db']:+.1f} dB")
         for p in diff["pans"]:
             self._say(f"  your pan {p['track']}: moved")
         for st in diff["settings"]:
             self._say(f"  your {st['plugin']} on {st['track'] or 'the master bus'}: {st['param']} {st['from']:g} -> {st['to']:g}")
-        self._bounce("The Master and the Servants hear your polished mix")
-        self._say(f"POLISH: {len(diff['locks'])} control(s) locked; The Master plans the rest around them")
+        self._bounce("Mix Bus and the track plugins hear your polished mix")
+        self._say("POLISH: Mix Bus keeps your moves and plans the rest around them")
         self._master("polish", locks=diff["locks"], timeout=180.0)
         time.sleep(2.0)
-        self._bounce("The Master hears the polish pass")
+        self._bounce("Mix Bus hears the polish pass")
         self._say("REFINE")
         self._master("refine")
         time.sleep(2.0)
@@ -241,8 +222,8 @@ class MixJob:
         with self.lock:
             self.result = {
                 "your_moves": {k: diff[k] for k in ("faders", "pans", "settings")},
-                "locked": [f"{l['kind']} {l['track']} {l['param']}" for l in diff["locks"]],
-                "kept_by_the_master": [e["title"] for e in rep.get("what_i_changed", []) if e["title"].startswith("POLISH")],
+                "kept": rep.get("polish_locks", []),
+                "kept_by_mix_bus": [e["detail"] for e in rep.get("what_i_changed", []) if e["title"].startswith("POLISH")],
                 "changes": [f"{e['plugin']}: {e['title']}" for e in rep.get("what_i_changed", []) if not e["title"].startswith("POLISH")],
                 "score_after": (rep.get("report") or {}).get("score"),
                 "aimed_at": rep.get("compared_with"),
@@ -328,11 +309,11 @@ class MixJob:
     def _master(self, command: str, value: str = "", timeout: float = 120.0, **extra) -> dict:
         res = self.cd.master_command(command, value, timeout=timeout, **extra)
         if not res["ok"]:
-            raise RuntimeError(f"The Master refused {command.upper()}: {res.get('error')}")
+            raise RuntimeError(f"Mix Bus refused {command.upper()}: {res.get('error')}")
         return res
 
     def _bounce(self, label: str) -> str:
-        self._say(f"exporting ({label}) - The Master and the Servants listen while it renders")
+        self._say(f"exporting ({label}) - Mix Bus and the track plugins listen while it renders")
         out = export.export("mixdown", timeout=1200)
         for note in out.get("notes", []):
             self._say(note)
@@ -351,13 +332,13 @@ class MixJob:
         for r in self.refs:
             try:
                 per.append(analysis.compare(mix, r))
-            except Exception as e:   # a reference Overlord can't read: compare with the rest (The Master still uses it)
+            except Exception as e:   # a reference Overlord can't read: compare with the rest (Mix Bus still uses it)
                 skipped.append(f"{Path(r).name}: {e}")
         for sk in skipped:
             self._say(f"couldn't read reference {sk}")
         if not per:
             rep = analysis.analyze_file(mix)
-            return {"mix": rep["loudness"], "notes": rep["notes"] + ["No reference Overlord could read: compare left to The Master."]}
+            return {"mix": rep["loudness"], "notes": rep["notes"] + ["No reference Overlord could read: compare left to Mix Bus."]}
         bands = {}
         for name in per[0]["band_difference_db"]:
             vals = [p["band_difference_db"][name] for p in per if p["band_difference_db"][name] is not None]
@@ -378,12 +359,12 @@ class MixJob:
                     done = f.get("songs_measured", 0) + f.get("songs_unreadable", 0)
                     if done >= n_songs:
                         if f.get("songs_measured", 0) == 0:
-                            raise RuntimeError(f"The Master couldn't read any song in '{name}'")
+                            raise RuntimeError(f"Mix Bus couldn't read any song in '{name}'")
                         if f.get("songs_unreadable"):
                             self._say(f"{f['songs_unreadable']} reference song(s) couldn't be read and are left out")
                         return
             time.sleep(1.5)
-        raise TimeoutError(f"The Master is still measuring the references for '{name}'")
+        raise TimeoutError(f"Mix Bus is still measuring the references for '{name}'")
 
     # ------------------------------------------------------------------ steps
     def _plan(self, references: str | None, profile: str | None) -> None:
@@ -391,16 +372,16 @@ class MixJob:
         cd.refresh()
         peers = cd.plugins()
         if not any(p.kind == "master" for p in peers):
-            raise RuntimeError("The Master isn't on the master bus (or isn't linked)")
-        servants = [p for p in peers if p.kind == "servant"]
-        rep = cd.master_report()
-        if "my_profiles" not in rep:
-            raise RuntimeError("mix_it needs The Master 1.19 or newer")
-        self._say(f"found The Master and {len(servants)} Servant(s); master bus: "
-                  + (", ".join(s["plugin"] for s in rep.get("master_bus_status", [])) or "no bus plugins linked yet"))
-        no_servant = [t["track"] for t in rep.get("your_tracks", []) if t.get("plugin") == "The Servant" and not t.get("linked")]
-        if no_servant:
-            self._say(f"not linked: {', '.join(no_servant)}")
+            raise RuntimeError("Mix Bus isn't on the master bus (or isn't linked)")
+        rep = cd.master_report()   # also checks it's Mix Bus, not the old The Master
+        tracks = rep.get("track_plugins") or []
+        if not tracks:
+            raise RuntimeError("no track plugins are linked: put Vocals, Guitar, Drums, Bass or Keys on each track, then play a second of audio")
+        self._say(f"found Mix Bus and {len(tracks)} track plugin(s): "
+                  + ", ".join(f"{t.get('plugin')} on {t.get('track') or '?'}" for t in tracks))
+        not_linked = [t["track"] for t in rep.get("your_tracks", []) if not t.get("linked")]
+        if not_linked:
+            self._say(f"not linked: {', '.join(not_linked)}")
 
         # references -> profiles, before anything else: every subfolder of References is a profile named
         # after it (References/Earshot -> "Earshot"). Each one is synced (new songs linked in) and measured
@@ -440,11 +421,11 @@ class MixJob:
             self._master("genre", name)
             got = self.cd.master_report()
             if (got.get("compared_with") or "").lower() != name.lower():
-                raise RuntimeError(f"The Master didn't take profile '{name}' (it's comparing with "
-                                   f"'{got.get('compared_with')}'). Nothing was changed: check the profile in The Master's genre menu.")
+                raise RuntimeError(f"Mix Bus didn't take profile '{name}' (it's comparing with "
+                                   f"'{got.get('compared_with')}'). Nothing was changed: check the profile in Mix Bus's genre menu.")
             self._say(f"aiming at profile '{name}'")
         else:
-            self._say("no references found: The Master keeps its current genre")
+            self._say("no references found: Mix Bus keeps its current genre")
 
         self._master("start-over")
         self._say("START OVER: every Mix System plugin set to pass-through, measurements cleared")
@@ -455,7 +436,7 @@ class MixJob:
         finally:
             self._restore_master(pulled)
         self.before_bounce = before
-        self._say("PRESCRIBE (waits for the Servants)")
+        self._say("PRESCRIBE (waits for the track plugins)")
         res = self._master("prescribe", timeout=180)
         rep = self.cd.master_report()
         p = rep.get("prescription", {})
@@ -488,7 +469,7 @@ class MixJob:
         balance_note = None
         if moves:
             if self.balance is None:
-                self._say("BALANCE: no control surface, so The Master puts the level moves on TRIM instead")
+                self._say("BALANCE: no control surface, so Mix Bus puts the level moves on MIX TRIM instead")
             else:
                 self._say(f"BALANCE: moving {len(moves)} fader(s) first")
                 try:
@@ -508,7 +489,7 @@ class MixJob:
         self._say("APPLY")
         self._master("apply")
         time.sleep(2.0)
-        self._bounce("The Master hears the applied mix")
+        self._bounce("Mix Bus hears the applied mix")
         self._say("REFINE")
         self._master("refine")
         time.sleep(2.0)

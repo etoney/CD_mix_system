@@ -14,10 +14,17 @@ One plugin per track, one on the master bus. **Mix Bus** listens to the whole mi
 
 Every track plugin also has **The Oracle**: advice for the next recording session.
 
+**Overlord** (in `overlord/`) runs the whole system from Claude: it drives Studio Pro's mixer and menus, bounces the
+song, measures it against your references, and drives Mix Bus and the track plugins over Castle Danger Link
+(gain staging, PRESCRIBE, APPLY, REFINE, POLISH). The link protocol is in [docs/link-protocol.md](docs/link-protocol.md).
+
 ## Layout
 
 ```
-shared/          code every plugin shares (update check; link, listening report, gain staging coming)
+shared/          code every plugin shares: the link, the track measurements and MIX FIT, the MIX BUS strip,
+                 the update check, and the link host for end-to-end tests
+overlord/        Overlord, the MCP server Claude uses (Python; moved here from etoney/overlord with its history)
+docs/            the link protocol
 plugins/guitar   from Kraken
 plugins/vocals   from Siren
 plugins/drums    from Makara

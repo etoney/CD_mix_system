@@ -38,6 +38,15 @@ jobs:
             mkdir -p "shots/$p"
             "$(find build -type f -name "${p}Snapshot" -perm -u+x | head -1)" "$PWD/shots/$p/gui.png"
           done
+      - name: Link hosts (Mix Bus and Vocals outside a DAW, for Overlord's end-to-end test)
+        run: cmake --build build --config Release --parallel --target MixBusLinkHost VocalsLinkHost
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Overlord tests (the end-to-end one drives the real Mix Bus and Vocals over the link)
+        run: |
+          python -m pip install --quiet ./overlord pytest
+          cd overlord && CDMS_BUILD_DIR="$GITHUB_WORKSPACE/build" python -m pytest -q
       - uses: actions/upload-artifact@v4
         if: always()
         with:

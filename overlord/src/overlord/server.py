@@ -24,14 +24,31 @@ logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="overlord %(le
 log = logging.getLogger("overlord")
 
 INSTRUCTIONS = """\
-Overlord controls Fender Studio Pro through a virtual Mackie Control surface,
-drives its menus, bounces the song, and measures audio. You cannot hear the
-audio: judge it with the analysis tools and the user's ears.
+Overlord runs the Castle Danger Mix System in Fender Studio Pro: it drives the
+mixer through a virtual Mackie Control surface, drives Studio Pro's menus,
+bounces the song, measures audio, and talks to the Mix System plugins over
+Castle Danger Link. You cannot hear the audio: judge it with the analysis tools
+and the user's ears.
 
-Hands-off: mix_it (plan) -> show the user the plan -> with their OK mix_it
-(apply) -> report before/after. Poll mix_status meanwhile. It needs The Master
-1.19+ on the master bus, The Servant on each track, and reference songs in
-~/Music/Overlord/References (or a folder the user names).
+The Mix System: Mix Bus last on the master bus (the brain, with its CLIPPER and
+GLUE built in), and on every track its track plugin: Vocals, Guitar, Drums,
+Bass or Keys (each reads its ROLE from the track name). Mix Bus plans every
+track's MIX FIT (tone), MIX TRIM (level), INPUT (gain staging) and dynamics.
+
+Hands-off: (gain_stage_listen -> gain_stage apply, with the user's OK) ->
+mix_it (plan) -> show the user the plan -> with their OK mix_it (apply) ->
+report before/after. Poll mix_status meanwhile. References live in
+~/Music/Overlord/References (one subfolder per profile) or a folder the user names.
+
+Fine-tuning: after the mix, polish_start -> the user (or you, with set_fader,
+set_pan, set_plugin) fine-tunes by ear -> polish_changes -> polish. Mix Bus
+keeps every move and plans the rest of the mix around them. There is no
+"hands off" switch: POLISH is how the user keeps their own settings.
+
+Step by step: mix_bus_report and mix_bus_step (prescribe, apply, refine, update,
+polish...) do exactly what Mix Bus's buttons do. linked_plugins lists the
+track plugins and Mix Bus's built-in stages; set_plugin sets a track plugin
+(by track name) or Mix Bus's 'clipper' / 'glue'.
 
 Manual mixing loop: get_mixer -> change faders/pan/knobs -> export_mixdown ->
 compare_to_reference (or analyze_audio) -> adjust -> repeat. Make small moves
@@ -46,14 +63,6 @@ compare_to_reference (or analyze_audio) -> adjust -> repeat. Make small moves
 - Studio Pro's display lags ~0.2 s; tools wait for it.
 - In the normal 'pan' overview the display's bottom row shows each track's
   VOLUME, while the knobs pan each track. set_pan handles pan with a readout.
-- Castle Danger plugins (The Master, The Servant, Dominatrix...): use
-  linked_plugins / set_plugin and master_report / master_step. The Master's
-  workflow: Servants on every track -> measure-again -> play the whole song
-  (transport play) -> master_step prescribe -> show the user the plan -> with
-  their OK master_step apply -> play again -> refine.
-- Plugin parameters: knob_mode 'plugin' is Studio Pro's Control Link mode; only
-  parameters the user has mapped show up. Read them with get_mixer and set them
-  with set_knob_value, then go back to knob_mode 'pan'.
 """
 
 Track = Annotated[str, Field(description="Track name as shown in Studio Pro (partial is fine), a strip number 1-8, or 'master'")]
@@ -300,24 +309,36 @@ def build_server():
 
     # ------------------------------------------------- Castle Danger plugins
     @app.tool(description=(
-        "List the Castle Danger plugins open in the DAW (via Castle Danger Link): plugin, track "
-        "(The Servant reports its track), role, REBEL, and current settings in real units."))
+        "List the Mix System plugins open in the DAW (via Castle Danger Link): Mix Bus and its built-in CLIPPER and GLUE, "
+        "and every track plugin (Vocals, Guitar, Drums, Bass, Keys) with its track, ROLE and current settings in real "
+        "units (under the names Mix Bus uses: input, trim, t1..t6 f/g/q, comp...). Also what the user has fine-tuned by ear "
+        "since Mix Bus last set it (POLISH keeps those)."))
     @_blocking
     def linked_plugins(details: bool = True) -> dict:
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
         cd.refresh()
         peers = cd.plugins()
-        return {"connected": cd.connected, "plugins": [p.summary(details) for p in peers],
-                "note": None if peers else (cd.last_error or "no Castle Danger plugins are open")}
+        out = {"connected": cd.connected, "plugins": [p.summary(details) for p in peers],
+               "note": None if peers else (cd.last_error or "no Mix System plugins are open")}
+        if any(p.kind == "master" for p in peers):
+            try:
+                rep = cd.master_report()
+                out["mix_bus_built_in"] = rep.get("built_in")
+                out["fine_tuning"] = rep.get("fine_tuning")
+            except (LookupError, RuntimeError, TimeoutError) as e:
+                out["mix_bus_note"] = str(e)
+        return out
 
     @app.tool(description=(
-        "Change a Castle Danger plugin's settings, exactly as if its knobs were turned (undo and automation work). "
-        "target: track name (for The Servant), plugin name if only one is open, or the id from linked_plugins. "
-        "params: {param_id: value in real units}. The Servant: hpf 20-400 Hz (20 = off), lpf 2000-20000 Hz "
-        "(20000 = off), t1..t6 + f/g/q tone EQ bands (e.g. t1g gain -12..12 dB, t1f Hz, t1q 0.3-6), trim -24..12 dB, input -24..24 dB (gain before everything), "
-        "compOn 0/1, comp 0-100 %, compStyle 0-4, deessOn 0/1, deess 0-100, deessHz, transOn 0/1, transAtk/transSus "
-        "-100..100, amount 0-150 %. Settings the plugin keeps locked (REBEL, LOCK) are left alone and reported. "
+        "Change a Mix System plugin's settings, exactly as if its knobs were turned (undo and automation work). "
+        "target: a track name (its track plugin), 'clipper' or 'glue' (Mix Bus's built-in stages), or an id from "
+        "linked_plugins. params: {control: value in real units}. Track plugins (Vocals, Guitar, Drums, Bass, Keys) take "
+        "Mix Bus's names: input -24..24 dB (gain staging), trim -24..12 dB (MIX TRIM), toneOn 0/1 + t1..t6 f/g/q "
+        "(MIX FIT bands: t1g -12..12 dB, t1f Hz, t1q 0.3-6), comp 0-100 % with compOn 1 (Vocals: LEVELER, Guitar/Drums: "
+        "GLUE, Bass: SQUEEZE), Vocals deess 0-100 + deessOn/deessHz, Drums transAtk/transSus -100..100 with transOn 1; "
+        "plus any of the plugin's own controls by their ids (linked_plugins lists them). clipper / glue: the controls "
+        "mix_bus_report's built_in lists (e.g. glue outputDb, saturation, ceiling; clipper ceilingDb, mix). "
         "Ask the user before changing their plugins, and say what you changed."))
     @_blocking
     def set_plugin(target: str, params: dict[str, float], note: str = "") -> dict:
@@ -325,16 +346,21 @@ def build_server():
             raise RuntimeError("Castle Danger Link is off")
         if not params:
             raise ValueError("give at least one parameter")
+        if target.strip().lower() in cdlink.STAGES:
+            res = cd.master_command("set-stage", stage=target.strip().lower(), params=params, timeout=10.0)
+            if not res["ok"]:
+                raise ValueError(res.get("error") or "Mix Bus refused it")
+            return {"plugin": "Mix Bus " + target.strip().upper(), "now": (res["report"].get("built_in") or {}).get(target.strip().lower())}
         return cd.set_params(target, params, note=note or "Set by Overlord")
 
     @app.tool(description=(
-        "GAIN STAGE: every track reaches its plugins at an even level, using The Servant's INPUT gain (Servant 0.12+; "
-        "plain gain, no change to the sound). Each Servant measures its raw recording before INPUT; sustained parts are "
+        "GAIN STAGE: every track reaches its plugins at an even level, using its track plugin's INPUT gain "
+        "(plain gain, no change to the sound). Each track plugin measures its raw recording before INPUT; sustained parts are "
         "staged to target_db average (default -18 dBFS), drums (role Kick/Snare/Drums) by their hits to drum_hits_db "
-        "(default -10 dBFS peak), and no track's loudest peak goes above -3 dBFS. The Servants must have heard the song "
+        "(default -10 dBFS peak), and no track's loudest peak goes above -3 dBFS. The track plugins must have heard the song "
         "(gain_stage_listen plays it for them; or play it through). Do it BEFORE the mix (before PRESCRIBE / mix_it): afterwards it changes the "
-        "balance. The Servant should be in each track's first insert slot. apply=false shows the plan; apply=true sets "
-        "INPUT on every Servant in it. Show the plan and get the user's OK before apply=true."))
+        "balance. The track plugin should be in each track's first insert slot. apply=false shows the plan; apply=true sets "
+        "INPUT on every track plugin in it. Show the plan and get the user's OK before apply=true."))
     @_blocking
     def gain_stage(apply: bool = False, target_db: float = gainstage.TARGET_DB,
                    drum_hits_db: float = gainstage.DRUM_HITS_DB) -> dict:
@@ -342,7 +368,7 @@ def build_server():
             raise RuntimeError("Castle Danger Link is off")
         servants = gainstage.servants_from_link(cd)
         if not servants:
-            raise RuntimeError("no Servants are reporting on Castle Danger Link")
+            raise RuntimeError("no track plugins (Vocals, Guitar, Drums, Bass, Keys) are reporting on Castle Danger Link")
         result = gainstage.plan(servants, target_db, drum_hits_db)
         if apply:
             done, failed = [], []
@@ -356,13 +382,13 @@ def build_server():
             result["applied"] = done
             if failed:
                 result["not_applied"] = failed
-            result["next"] = ("Play the song through (or bounce) so The Master and the Servants hear the staged tracks, "
+            result["next"] = ("Play the song through (or bounce) so Mix Bus and the track plugins hear the staged tracks, "
                               "then PRESCRIBE / mix_it.")
         return result
 
     @app.tool(description=(
         "GAIN STAGE, listening step (runs in the background; poll mix_status): plays the song once from the top in Studio "
-        "Pro (no export, so no clip warning) while every Servant measures its raw recording, stops, and returns the "
+        "Pro (no export, so no clip warning) while every track plugin measures its raw recording, stops, and returns the "
         "gain_stage plan. Changes nothing: show the plan, then gain_stage(apply=true) with the user's OK. Use it before "
         "the first export of a song."))
     @_blocking
@@ -370,12 +396,13 @@ def build_server():
         return _job().start("gain-stage", None, None)
 
     @app.tool(description=(
-        "The Master's report (needs The Master 1.18+ on the master bus): stage and next step "
-        "(PLAY YOUR SONG / PRESCRIBE / APPLY / REFINE / UPDATE), the genre it compares with, score and FIX/CHECK/GOOD "
-        "items, measurements, the prescription (master bus plugins, every track plan with reasons), bus/track status "
-        "and the change log. Set brief=false for every measurement."))
+        "Mix Bus's report: stage and next step (PLAY YOUR SONG / PRESCRIBE / APPLY / REFINE / UPDATE / POLISH), the "
+        "genre or profile it compares with, score and FIX/CHECK/GOOD items, measurements, the prescription (the master "
+        "bus chain, every track plan with reasons, the fader BALANCE), built_in (its CLIPPER and GLUE settings), "
+        "track_plugins (each track's plugin, ROLE, what it heard, INPUT and MIX TRIM), fine_tuning (what the user moved "
+        "by ear since Mix Bus set it), polish_locks and the change log. Set brief=false for every measurement."))
     @_blocking
-    def master_report(brief: bool = True) -> dict:
+    def mix_bus_report(brief: bool = True) -> dict:
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
         rep = cd.master_report()
@@ -389,19 +416,22 @@ def build_server():
         return rep
 
     @app.tool(description=(
-        "Run one of The Master's steps exactly like its buttons: prescribe (needs 20+ s of the song played with The "
-        "Servants listening), apply (sends the prescription to the plugins), refine (after a play-through), update "
-        "(plugins changed since the prescription), measure-again, start-over (every Mix System plugin back to neutral!), "
-        "genre (value: genre name/id or auto), output (value -6 or -1), listen (value on/off). apply, refine, update and "
-        "start-over change the user's plugins: get the user's OK first, then report what changed and why from the result."))
+        "Run one of Mix Bus's steps exactly like its buttons: prescribe (needs 20+ s of the song played with the track "
+        "plugins listening), apply (sends the prescription to every plugin), refine (after a play-through), update "
+        "(plugins added or removed since the prescription), polish (keeps every control the user moved by ear and plans "
+        "the rest around them; after a play-through), measure-again, start-over (every Mix System plugin back to neutral!), "
+        "genre (value: genre or profile name, or auto), output (value -6 or -1), listen (value on/off). apply, refine, "
+        "update, polish and start-over change the user's plugins: get the user's OK first, then report what changed and "
+        "why from the result."))
     @_blocking
-    def master_step(command: Literal["prescribe", "update", "apply", "refine", "measure-again", "start-over", "genre", "output", "listen"],
-                    value: str = "") -> dict:
+    def mix_bus_step(command: Literal["prescribe", "update", "apply", "refine", "polish", "measure-again", "start-over", "genre", "output", "listen"],
+                     value: str = "") -> dict:
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
         res = cd.master_command(command, value)
         rep = res.get("report") or {}
-        res["report"] = {k: rep.get(k) for k in ("stage", "next_step", "compared_with", "update_pending", "output", "genre_choice", "what_i_changed") if k in rep}
+        res["report"] = {k: rep.get(k) for k in ("stage", "next_step", "compared_with", "update_pending", "output", "genre_choice",
+                                                 "fine_tuning", "polish_locks", "what_i_changed") if k in rep}
         if isinstance(rep.get("report"), dict):
             res["report"]["score"] = rep["report"].get("score")
         if isinstance(rep.get("report_after"), dict):
@@ -410,12 +440,12 @@ def build_server():
 
     @app.tool(description=(
         "Mix the song with the Mix System in one go (runs in the background; poll mix_status). "
-        "step 'plan': first syncs every subfolder of ~/Music/Overlord/References into a profile in The Master "
+        "step 'plan': first syncs every subfolder of ~/Music/Overlord/References into a profile in Mix Bus "
         "named after it (new songs added, all measured), then aims at profile_name (any existing profile, any "
         "case; with several and no profile_name it stops and lists them, so ask the user which). It stops, "
-        "changing nothing, if The Master doesn't take that profile. Songs loose in References (no subfolders) "
+        "changing nothing, if Mix Bus doesn't take that profile. Songs loose in References (no subfolders) "
         "make 'Overlord References'. Then it runs START OVER (every Mix System plugin to pass-through), "
-        "exports once so The Master and the Servants hear the song, PRESCRIBEs, and compares the bounce to the "
+        "exports once so Mix Bus and the track plugins hear the song, PRESCRIBEs, and compares the bounce to the "
         "references. Then it waits: show the user the plan (balance_faders first: the level moves). step 'apply' (only "
         "with the user's OK): the BALANCE moves on the track faders, then APPLY, export, "
         "REFINE, final export, and before/after against the references. Calling mix_it is the user's go-ahead for "
@@ -460,16 +490,16 @@ def build_server():
         return mix_job
 
     @app.tool(description=(
-        "POLISH, step 1 (after mix_it is done): snapshot every fader, pan and Mix System plugin setting. Then the user "
-        "fine-tunes by ear (or asks you to: set_fader, set_pan, set_plugin), e.g. vocals up a little, an instrument "
-        "back, more Afterlife send, a pan wider. Changes nothing."))
+        "POLISH, step 1 (after mix_it is done): snapshot every fader and pan (Mix Bus itself keeps track of the plugin "
+        "settings it set). Then the user fine-tunes by ear (or asks you to: set_fader, set_pan, set_plugin), e.g. "
+        "vocals up a little, an instrument back, more Glue saturation, a pan wider. Changes nothing."))
     @_blocking
     def polish_start() -> dict:
         return _job().polish_start()
 
     @app.tool(description=(
-        "POLISH, step 2: what the user fine-tuned since polish_start (faders, pans, plugin settings). Read-only: show "
-        "it to the user before running polish."))
+        "POLISH, step 2: what the user fine-tuned: fader and pan moves since polish_start, and every plugin control "
+        "moved since Mix Bus last set it (Mix Bus's fine_tuning). Read-only: show it to the user before running polish."))
     @_blocking
     def polish_changes() -> dict:
         job = _job()
@@ -478,9 +508,10 @@ def build_server():
         return job.polish_diff()
 
     @app.tool(description=(
-        "POLISH, step 3 (runs in the background; poll mix_status): the user's fine-tuning becomes locks The Master never "
-        "changes; it listens to the polished mix, plans everything else around those moves to bring the mix back to the "
-        "reference (UPDATE), REFINE, final export and the compare. Changes the user's plugins: get their OK first."))
+        "POLISH, step 3 (runs in the background; poll mix_status): Mix Bus hears the polished mix, keeps every move the "
+        "user made (plugin controls, plus the levels and stereo their fader and pan moves set), plans everything else "
+        "around them to bring the mix back to the reference, REFINE, final export and the compare. Changes the user's "
+        "plugins: get their OK first."))
     @_blocking
     def polish() -> dict:
         return _job().start("polish", None, None)
@@ -493,8 +524,8 @@ def build_server():
         return mix_job.status()
 
     @app.tool(description=(
-        "Make (or add to) one of The Master's MY PROFILES from songs on this computer: The Master links them into "
-        "its profile folder and measures them in the background (a few seconds a song). Needs The Master 1.19+."))
+        "Make (or add to) one of Mix Bus's MY PROFILES from songs on this computer: Mix Bus links them into "
+        "its profile folder and measures them in the background (a few seconds a song)."))
     @_blocking
     def make_profile(name: str, song_paths: list[str]) -> dict:
         if cd is None:
@@ -504,7 +535,7 @@ def build_server():
         res = cd.master_command("make-profile", name, songs=paths)
         mine = (res.get("report") or {}).get("my_profiles", [])
         return {"ok": res["ok"], "note": res.get("error"), "my_profiles": mine,
-                "next": "Measuring takes a few seconds a song: check master_report's my_profiles, then master_step genre <name>."}
+                "next": "Measuring takes a few seconds a song: check mix_bus_report's my_profiles, then mix_bus_step genre <name>."}
 
     # ---------------------------------------------------- Studio Pro app
     @app.tool(description="Diagnostics: list what macOS can see in Studio Pro's front window (each control's role, "

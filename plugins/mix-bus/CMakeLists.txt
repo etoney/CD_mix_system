@@ -34,3 +34,10 @@ target_sources(MixBusSnapshot PRIVATE test/snapshot.cpp Source/PluginProcessor.c
 target_include_directories(MixBusSnapshot PRIVATE Source ${CDMS_SHARED})
 target_compile_definitions(MixBusSnapshot PRIVATE ${MIXBUS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
 target_link_libraries(MixBusSnapshot PRIVATE MixBusData juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
+
+# Mix Bus on the real link outside a DAW: Overlord's end-to-end tests drive it (overlord/tests/test_mix_system_e2e.py)
+juce_add_console_app(MixBusLinkHost PRODUCT_NAME "MixBusLinkHost")
+target_sources(MixBusLinkHost PRIVATE test/linkhost.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(MixBusLinkHost PRIVATE Source ${CDMS_SHARED})
+target_compile_definitions(MixBusLinkHost PRIVATE ${MIXBUS_DEFS} "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
+target_link_libraries(MixBusLinkHost PRIVATE MixBusData juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)

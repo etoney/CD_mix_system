@@ -1,15 +1,19 @@
-"""Castle Danger Link client: talk to the Castle Danger plugins in the DAW.
+"""Castle Danger Link client: talk to the Castle Danger Mix System in the DAW.
 
-The plugins already link to each other (see CDLink.h in each plugin): the first
-one to load listens on 127.0.0.1:47391 as the hub, the rest connect to it, and
-the hub relays every message to everyone. Each linked plugin reports its
-controls 4 times a second ("status") and applies "set" messages exactly as if
-its knobs were turned (the DAW sees it; undo and automation work). A plugin
-with REBEL on, or a locked section, ignores what it keeps locked.
+The plugins link to each other (shared/CDLink.h): the first one to load listens
+on 127.0.0.1:47391 as the hub, the rest connect to it, and the hub relays every
+message to everyone. Each plugin reports its controls 4 times a second
+("status") and applies "set" messages exactly as if its knobs were turned (the
+DAW sees it; undo and automation work). The whole protocol is written down in
+docs/link-protocol.md.
+
+  Mix Bus     kind "master": the master-bus brain, with its Clipper and Glue
+              built in. Asked with master-query, driven with master-command.
+  track plugins (Vocals, Guitar, Drums, Bass, Keys) kind "servant", extra.chain
+              names which; they report what their track sends to the mix.
 
 Overlord joins as a client only (it never becomes the hub) with kind
-"overlord". It never sends "status", so The Master doesn't count it as a
-plugin in the chain.
+"overlord". It never sends "status", so Mix Bus never counts it as a plugin.
 
 Wire format (JUCE InterprocessConnection): 4-byte magic 0xCDA51701 and 4-byte
 payload length, both little-endian, then the UTF-8 JSON payload.
@@ -33,9 +37,11 @@ PROTOCOL = 1
 STALE_S = 3.0
 
 PLUGIN_NAMES = {
-    "master": "The Master", "servant": "The Servant", "freak": "The Freak", "lowblow": "Low Blow",
-    "flatliner": "Flatliner", "dominatrix": "Dominatrix", "chopshop": "Cutthroat", "deadair": "Dead Air",
+    "master": "Mix Bus", "servant": "Track plugin", "freak": "The Freak", "lowblow": "Low Blow",
+    "flatliner": "Flatliner", "buzzkill": "Dead Air", "afterlife": "Afterlife",
 }
+MIX_SYSTEM = "Castle Danger Mix System"   # what Mix Bus's report says it is
+STAGES = ("clipper", "glue")              # Mix Bus's built-in stages (set with set-stage)
 
 
 def encode(payload: dict) -> bytes:
@@ -61,14 +67,13 @@ class Peer:
             "version": self.version,
             "track": (self.extra or {}).get("track") or None,
             "role": (self.extra or {}).get("role") or None,
-            "rebel": bool(self.params.get("rebel", 0) >= 0.5) if "rebel" in self.params else None,
         }
         if with_params:
             out["params"] = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.params.items()}
             # every short status value the plugin reports (e.g. Low Blow's sidechain / kickSeconds),
             # plus The Servant's clean-up summaries; big measurement arrays are left out
             extra = {k: v for k, v in (self.extra or {}).items()
-                     if k not in ("track", "role") and v not in ("", None)
+                     if k not in ("track", "role", "chain") and v not in ("", None)
                      and (isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) < 300)
                           or k in ("noise", "sib", "input"))}
             if extra:
@@ -246,16 +251,14 @@ class CDLink:
             "changed": changed,
             "now": {k: reply.get("params", {}).get(k) for k in params if k in reply.get("params", {})},
         }
-        if reply.get("rebel"):
-            out["note"] = "REBEL is on: this plugin keeps its settings. Turn REBEL off on the plugin to allow changes."
-        elif ignored:
+        if ignored:
             out["ignored"] = ignored
-            out["note"] = "Some settings were kept: the plugin locks them (e.g. a LOCK switch) or doesn't have them."
+            out["note"] = "Some settings weren't changed: the plugin doesn't have them, or an OFF from Overlord never switches off a stage you set up."
         return out
 
-    # ------------------------------------------------------------- The Master
+    # ------------------------------------------------------------- Mix Bus
     MASTER_COMMANDS = ("prescribe", "update", "apply", "refine", "measure-again", "start-over", "genre", "output", "listen",
-                       "make-profile", "faders-done", "polish")
+                       "make-profile", "faders-done", "polish", "set-stage")
 
     def _master(self) -> Peer:
         masters = [p for p in self.plugins() if p.kind == "master"]
@@ -263,7 +266,7 @@ class CDLink:
             self.refresh(0.5)  # ask everyone to report again before giving up
             masters = [p for p in self.plugins() if p.kind == "master"]
         if not masters:
-            raise LookupError("The Master isn't open in the session (or is older than 1.18.0, which added Overlord support).")
+            raise LookupError("Mix Bus isn't on the master bus (or isn't linked yet: play a second of audio).")
         return masters[0]
 
     def _ask_master(self, msg: dict, reply_type: str, timeout: float) -> dict:
@@ -277,11 +280,15 @@ class CDLink:
                 self.changed.wait(timeout=0.1)
             reply = self.master_replies.get(reply_type)
         if reply is None:
-            raise TimeoutError("The Master didn't answer. It needs version 1.18.0 or newer for Overlord.")
+            raise TimeoutError("Mix Bus didn't answer.")
         return reply
 
     def master_report(self, timeout: float = 3.0) -> dict:
-        return self._ask_master({"type": "master-query"}, "master-report", timeout).get("report", {})
+        rep = self._ask_master({"type": "master-query"}, "master-report", timeout).get("report", {})
+        if rep.get("system") != MIX_SYSTEM:
+            raise RuntimeError("That's the old The Master on the master bus. Overlord works with the Castle Danger Mix System: "
+                               "put Mix Bus there instead.")
+        return rep
 
     def master_command(self, command: str, value: str = "", timeout: float = 90.0, **extra) -> dict:
         if command not in self.MASTER_COMMANDS:

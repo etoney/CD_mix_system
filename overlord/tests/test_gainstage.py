@@ -25,7 +25,7 @@ def test_not_heard_old_and_already_staged_are_skipped():
                         svt("Keys", "Keys / Pads", -26.0, -15, -14, gain=8.0)])
     assert not p["moves"]
     why = {s["track"]: s["why"] for s in p["skipped"]}
-    assert "play the song" in why["Bass"] and "0.12" in why["Old"] and why["Keys"] == "already staged"
+    assert "play the song" in why["Bass"] and "no INPUT gain" in why["Old"] and why["Keys"] == "already staged"
 
 
 def test_staging_twice_gives_the_same_answer():
