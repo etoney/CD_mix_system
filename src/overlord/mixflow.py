@@ -30,6 +30,11 @@ from .audio_io import AUDIO_EXTENSIONS
 from .cdlink import CDLink
 
 DEFAULT_REFS = Path.home() / "Music" / "Overlord" / "References"
+# The listening pass comes before the balance, so the raw sum of every track can run over 0 dBFS and
+# Studio Pro stops on its clip dialog. The main fader comes after the master-bus plugins in Studio Pro,
+# so pulling it down keeps the bounce clean while The Master, Cutthroat and Dominatrix still hear the
+# whole mix at full level. It goes back as soon as the bounce is done.
+LISTEN_PULL_DB = 12.0
 
 
 class MixJob:
@@ -258,6 +263,53 @@ class MixJob:
             self.refs = sorted(p for p in folder.iterdir() if p.suffix.lower() in AUDIO_EXTENSIONS)
         return self._compare(mix)
 
+    def _pull_master(self, by_db: float):
+        """Main fader down by_db for the listening bounce. Returns (dB before, by_db), or None if it can't."""
+        t = self.transport
+        if t is None or not hasattr(t, "master_db"):
+            return None
+        try:
+            was = t.master_db()
+            if was is None:
+                self._say("couldn't read the main fader, so the listening pass runs at full level")
+                return None
+            t.set_master_db(was - by_db)
+        except Exception as e:   # never stop the mix over this
+            self._say(f"couldn't pull the main fader down ({e}); the listening pass runs at full level")
+            return None
+        self._say(f"main fader {was:+.1f} -> {was - by_db:+.1f} dB for the listening pass (the master-bus plugins still hear full level)")
+        return (was, by_db)
+
+    def _restore_master(self, pulled) -> None:
+        if not pulled:
+            return
+        was, _ = pulled
+        for _ in range(3):
+            try:
+                self.transport.set_master_db(was)
+                self._say(f"main fader back to {was:+.1f} dB")
+                return
+            except Exception as e:
+                last = e
+                time.sleep(0.5)
+        self._say(f"COULDN'T put the main fader back to {was:+.1f} dB ({last}): set it by hand")
+
+    @staticmethod
+    def _unpull(compare: dict, by_db: float) -> dict:
+        """The listening bounce was made with the main fader down: report its loudness as the mix really is."""
+        mix = dict(compare.get("mix") or {})
+        for k in ("integrated_lufs", "short_term_max_lufs", "momentary_max_lufs", "true_peak_dbtp", "sample_peak_dbfs"):
+            if isinstance(mix.get(k), (int, float)):
+                mix[k] = round(mix[k] + by_db, 2)
+        if mix:
+            mix.pop("clipped_runs", None)
+            compare = {**compare, "mix": mix}
+        compare.setdefault("notes", [])
+        compare["notes"] = list(compare["notes"]) + [
+            f"the listening bounce was made with the main fader {by_db:g} dB down (so it couldn't clip); the loudness "
+            "and peak above are the mix at full level"]
+        return compare
+
     # ---------------------------------------------------------------- helpers
     def _say(self, text: str) -> None:
         with self.lock:
@@ -397,13 +449,19 @@ class MixJob:
         self._master("start-over")
         self._say("START OVER: every Mix System plugin set to pass-through, measurements cleared")
         time.sleep(1.0)
-        before = self._bounce("listening pass")
+        pulled = self._pull_master(LISTEN_PULL_DB)
+        try:
+            before = self._bounce("listening pass")
+        finally:
+            self._restore_master(pulled)
         self.before_bounce = before
         self._say("PRESCRIBE (waits for the Servants)")
         res = self._master("prescribe", timeout=180)
         rep = self.cd.master_report()
         p = rep.get("prescription", {})
         compare = self._compare(before)
+        if pulled:
+            compare = self._unpull(compare, pulled[1])
         with self.lock:
             self.result = {
                 "aimed_at": rep.get("compared_with"),

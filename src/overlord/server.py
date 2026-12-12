@@ -443,6 +443,13 @@ def build_server():
                     s.press_named(name)
                 def to_zero(self):
                     studio_app.click_menu(["Transport", "Return to Zero"])
+                def master_db(self):
+                    _, mx = _need_surface()
+                    pos = mx.fader_position(MASTER)
+                    return None if pos is None else mx.pos_to_db(pos)
+                def set_master_db(self, db):
+                    _, mx = _need_surface()
+                    mx.set_fader_db(MASTER, db)
             mix_job = mixflow.MixJob(cd, balance, snapshot, _Transport())
         return mix_job
 

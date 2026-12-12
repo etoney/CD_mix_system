@@ -264,3 +264,31 @@ def test_polish_snapshot_is_per_song(setup, monkeypatch, tmp_path):
     job2 = mixflow.MixJob(cd, balance=None, snapshot=lambda: {})
     with pytest.raises(RuntimeError, match="no POLISH snapshot"):
         job2.start("polish", None, None)
+
+
+def test_listening_pass_runs_with_the_main_fader_down_and_puts_it_back(setup):
+    cd, hub, refs, n = setup
+
+    class T:
+        def __init__(self):
+            self.db, self.during = 0.0, []
+        def master_db(self):
+            return self.db
+        def set_master_db(self, db):
+            self.db = db
+
+    t = T()
+    real = mixflow.MixJob._bounce
+    def bounce(self, label):
+        t.during.append((label, t.db))
+        return real(self, label)
+    mixflow.MixJob._bounce = bounce
+    try:
+        job = mixflow.MixJob(cd, transport=t)
+        job.start("plan", str(refs), None)
+        st = wait(job)
+    finally:
+        mixflow.MixJob._bounce = real
+    assert st["state"] == "waiting_for_approval", st
+    assert t.during == [("listening pass", -12.0)] and t.db == 0.0   # down for the bounce, back after
+    assert any("main fader" in n for n in st["result"]["before_vs_references"]["notes"])
