@@ -317,3 +317,45 @@ def answer_clipping_warning() -> str | None:
                 click_button(d["window"], d["container"], b)
                 return f"answered Studio Pro's clipping warning with '{b}'"
     return None
+
+
+# Studio Pro draws its "issues occurred during export ... delete the exported file?" [Yes] [No] dialog
+# itself, so macOS sees a window called just "Studio Pro" with nothing readable in it and no document
+# (the song window is "Studio Pro - <song>" with its .song file). Escape answers it with No: the dialog closes and the file is KEPT (checked in
+# Studio Pro 8). Only called once an export's file has finished writing, so it can't cancel a render.
+_BLANK_DIALOG_SCRIPT = '''
+tell application "System Events" to tell process {proc}
+    if (count of windows) is 0 then return "none"
+    set w to window 1
+    set t to ""
+    try
+        set t to name of w
+    end try
+    set d to ""
+    try
+        set d to value of attribute "AXDocument" of w
+    end try
+    set n to 0
+    try
+        set n to count of UI elements of w
+    end try
+    return t & "\t" & d & "\t" & n
+end tell
+'''
+
+
+def answer_blank_export_dialog() -> str | None:
+    """Press Escape (= No, keep the file) when Studio Pro's front window is its unreadable export dialog."""
+    name = process_name()
+    out = osascript(_BLANK_DIALOG_SCRIPT.format(proc=_q(name)))
+    parts = out.split("\t")
+    if len(parts) < 3:
+        return None
+    title, doc = parts[0].strip(), parts[1].strip()
+    is_app_title = title in (name, "Studio Pro", "Studio One")
+    has_doc = doc not in ("", "missing value")
+    if not is_app_title or has_doc:
+        return None
+    key("escape")
+    return "closed Studio Pro's \"issues occurred during export\" dialog with Escape (= No: the bounce was kept)"
+

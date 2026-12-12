@@ -238,9 +238,11 @@ def protect_previous(folder: Path, session: str | None) -> list[str]:
 
 
 
-def _answer_clip(notes: list[str]) -> None:
+def _answer_clip(notes: list[str], file_done: bool = False) -> None:
     try:
         said = studio_app.answer_clipping_warning()
+        if not said and file_done:   # the same question, drawn so macOS can't read it
+            said = studio_app.answer_blank_export_dialog()
     except studio_app.AutomationError:
         return
     if said and said not in notes:
@@ -308,9 +310,9 @@ def export(kind: str = "mixdown", timeout: float = 900, press_return: bool = Tru
                 break
     # the clip warning often pops up just as the render ends: keep answering it for a few more seconds,
     # so the dialog never sits on screen blocking Studio Pro
-    for _ in range(8):
+    for _ in range(12):
         time.sleep(0.75)
-        _answer_clip(notes)
+        _answer_clip(notes, file_done=bool(seen))
     if not seen:
         raise TimeoutError(
             f"no new audio appeared in {folder}" + (f", the song's folder {song}" if song else "") + " (or anywhere in Documents, Music or Desktop) within "
