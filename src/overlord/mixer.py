@@ -282,13 +282,18 @@ class Mixer:
         def selected_now() -> list[bool]:
             self.s.wait_quiet()
             return [bool(self.s.state.strips[i].select) for i in range(STRIPS)]
+        def levels_now() -> list[tuple[float | None, int]]:   # (fader position, pan ring 1-11) per strip
+            return [(self.fader_position(i), self.s.state.strips[i].ring_position()) for i in range(STRIPS)]
         views = [list(self.names())]
         sel_views = [selected_now()]
+        lvl_views = [levels_now()]
         for _ in range(max_banks):
             if not self._bank("right"):
                 break
             views.append(list(self.names()))
             sel_views.append(selected_now())
+            lvl_views.append(levels_now())
+        self._levels = {}   # name -> (fader position, pan ring), read while that bank was showing
         out: list[tuple[int, int, str]] = []   # (view, strip, name), unique channels only
         self._selected = []                     # names of the tracks selected in Studio Pro
         prev = None
@@ -302,10 +307,21 @@ class Mixer:
             for i in range(start, STRIPS):
                 if names[i].strip():
                     out.append((v, i, names[i]))
+                    self._levels.setdefault(names[i], lvl_views[v][i])
                     if sel_views[v][i]:
                         self._selected.append(names[i])
             prev = names
         self._views = len(views)
+        return out
+
+    def snapshot(self) -> dict:
+        """Every channel's fader (dB) and pan (the knob's LED ring, 1 = left .. 6 = centre .. 11 = right),
+        for POLISH: what the mix looked like before you fine-tuned it."""
+        chans = self._all_strips()
+        out = {}
+        for _v, _i, name in chans:
+            pos, ring = self._levels.get(name, (None, 0))
+            out[name] = {"fader_db": None if pos is None else round(self.pos_to_db(pos), 2), "pan_ring": ring or None}
         return out
 
     def apply_balance(self, moves: list[dict], settle: float = 0.6) -> dict:

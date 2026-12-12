@@ -8,12 +8,18 @@
     apply  6. BALANCE: the level moves on the track faders first (visible in the mixer), then
               APPLY, export (The Master hears the result), REFINE, final export
            7. compare the final bounce to the references, before vs after
+    polish (after the mix, Overlord only)
+           polish_start: a snapshot of every fader, pan and Mix System plugin setting
+           (you fine-tune by ear: faders, pans, Afterlife send, any plugin control)
+           polish: the differences become locks The Master never changes; it listens again, plans
+              the rest around your moves (UPDATE), REFINE, final export, compare to the references
 
 Runs on a background thread; mix_status() reports progress and the result.
 """
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import traceback
@@ -27,9 +33,10 @@ DEFAULT_REFS = Path.home() / "Music" / "Overlord" / "References"
 
 
 class MixJob:
-    def __init__(self, cd: CDLink, balance=None):
+    def __init__(self, cd: CDLink, balance=None, snapshot=None):
         self.cd = cd
         self.balance = balance          # callable([{track, fader_change_db}]) -> {moved, faders, skipped}; None = no surface
+        self.snapshot = snapshot        # callable() -> {track: {fader_db, pan_ring}} from the control surface; None = no surface
         self.lock = threading.Lock()
         self.thread: threading.Thread | None = None
         self.state = "idle"          # idle | running | waiting_for_approval | done | failed
@@ -47,10 +54,12 @@ class MixJob:
                 raise RuntimeError("mix_it is already running: check mix_status")
             if phase == "apply" and self.state != "waiting_for_approval":
                 raise RuntimeError("nothing to apply: run mix_it with step 'plan' first")
+            if phase == "polish" and not self._load_polish():
+                raise RuntimeError("no POLISH snapshot yet: run polish_start right after the mix, then fine-tune, then polish")
             self.state, self.phase, self.error = "running", phase, None
-            if phase == "plan":
+            if phase in ("plan", "polish"):
                 self.log, self.result = [], {}
-        target = self._plan if phase == "plan" else self._apply
+        target = {"plan": self._plan, "apply": self._apply, "polish": self._polish}[phase]
         args = (references, profile) if phase == "plan" else ()
         self.thread = threading.Thread(target=self._guard, args=(target, *args), daemon=True)
         self.thread.start()
@@ -64,6 +73,138 @@ class MixJob:
             if self.state in ("waiting_for_approval", "done"):
                 out["result"] = self.result
             return out
+
+    # ----------------------------------------------------------------- polish
+    @staticmethod
+    def _polish_path() -> Path:
+        return config.data_dir() / "polish.json"
+
+    def _plugin_settings(self) -> dict:
+        """kind|track -> settings of every linked Mix System plugin (The Master itself left out)."""
+        self.cd.refresh()
+        out = {}
+        for p in self.cd.plugins():
+            if p.kind in ("master", "overlord"):
+                continue
+            track = (p.extra or {}).get("track") or ""
+            out[f"{p.kind}|{track}"] = {k: v for k, v in (p.params or {}).items() if isinstance(v, (int, float)) and k != "rebel"}
+        return out
+
+    def polish_start(self) -> dict:
+        """Snapshot the mix as the system left it: faders, pans and every Mix System plugin setting."""
+        if self.state == "running":
+            raise RuntimeError("mix_it is running: wait for it to finish")
+        if self.snapshot is None:
+            raise RuntimeError("POLISH needs the control surface (Overlord's MIDI ports): it reads your fader and pan moves")
+        snap = {"song": export._session_name(), "time": time.time(), "faders": self.snapshot(), "plugins": self._plugin_settings()}
+        path = self._polish_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(snap, indent=1))
+        self.polish_snap = snap
+        return {"song": snap["song"], "tracks": len(snap["faders"]), "plugins": len(snap["plugins"]),
+                "next": "Fine-tune by ear (faders, pans, Afterlife send, any plugin control), then run polish."}
+
+    def _load_polish(self) -> bool:
+        snap = getattr(self, "polish_snap", None)
+        if snap is None and self._polish_path().is_file():
+            try:
+                snap = json.loads(self._polish_path().read_text())
+            except ValueError:
+                snap = None
+        song = export._session_name()
+        if snap is None or (song and snap.get("song") and snap["song"] != song):
+            return False   # no snapshot, or it's another song's
+        self.polish_snap = snap
+        return True
+
+    def polish_diff(self) -> dict:
+        """What you changed since polish_start: fader and pan moves, plugin settings. And the locks for The Master."""
+        snap = self.polish_snap
+        now_f = self.snapshot() if self.snapshot else {}
+        now_p = self._plugin_settings()
+        faders, pans, settings, locks = [], [], [], []
+        servant_tracks = {k.split("|", 1)[1] for k in now_p if k.startswith("servant|")}
+        for name, was in snap["faders"].items():
+            cur = now_f.get(name)
+            if not cur:
+                continue
+            if was.get("fader_db") is not None and cur.get("fader_db") is not None and abs(cur["fader_db"] - was["fader_db"]) >= 0.25:
+                faders.append({"track": name, "from_db": was["fader_db"], "to_db": cur["fader_db"]})
+                match = next((t for t in servant_tracks if t == name or t.startswith(name) or name.startswith(t[:7])), None)
+                if match:   # The Servant's TRIM would undo a level you set
+                    locks.append({"kind": "servant", "track": match, "param": "trim"})
+            if was.get("pan_ring") and cur.get("pan_ring") and was["pan_ring"] != cur["pan_ring"]:
+                pans.append({"track": name, "from": was["pan_ring"], "to": cur["pan_ring"]})
+        if pans:   # your stereo picture: Dominatrix's WIDTH on the master bus stays as it is
+            for key in now_p:
+                if key.startswith("dominatrix|") and key.split("|", 1)[1].lower() in ("main", "master", ""):
+                    locks += [{"kind": "dominatrix", "track": key.split("|", 1)[1], "param": "width"},
+                              {"kind": "dominatrix", "track": key.split("|", 1)[1], "param": "bassMono"}]
+        for key, was in snap["plugins"].items():
+            cur = now_p.get(key)
+            if not cur:
+                continue
+            kind, track = key.split("|", 1)
+            for param, v in was.items():
+                nv = cur.get(param)
+                if nv is None or abs(nv - v) <= max(1e-3, abs(v) * 1e-3):
+                    continue
+                settings.append({"plugin": kind, "track": track, "param": param, "from": v, "to": nv})
+                locks.append({"kind": kind, "track": track, "param": param})
+        seen, unique = set(), []
+        for l in locks:
+            k = (l["kind"], l["track"].lower(), l["param"])
+            if k not in seen:
+                seen.add(k)
+                unique.append(l)
+        return {"faders": faders, "pans": pans, "settings": settings, "locks": unique}
+
+    def _polish(self) -> None:
+        diff = self.polish_diff()
+        moves = len(diff["faders"]) + len(diff["pans"]) + len(diff["settings"])
+        if not moves:
+            raise RuntimeError("nothing fine-tuned since polish_start: move a fader, a pan or a plugin control first")
+        for f in diff["faders"]:
+            self._say(f"  your fader {f['track']}: {f['from_db']:+.1f} -> {f['to_db']:+.1f} dB")
+        for p in diff["pans"]:
+            self._say(f"  your pan {p['track']}: moved")
+        for st in diff["settings"]:
+            self._say(f"  your {st['plugin']} on {st['track'] or 'the master bus'}: {st['param']} {st['from']:g} -> {st['to']:g}")
+        self._bounce("The Master and the Servants hear your polished mix")
+        self._say(f"POLISH: {len(diff['locks'])} control(s) locked; The Master plans the rest around them")
+        self._master("polish", locks=diff["locks"], timeout=180.0)
+        time.sleep(2.0)
+        self._bounce("The Master hears the polish pass")
+        self._say("REFINE")
+        self._master("refine")
+        time.sleep(2.0)
+        final = self._bounce("final")
+        rep = self.cd.master_report()
+        compare = self._compare(final) if self.refs else self._compare_profile(final)
+        with self.lock:
+            self.result = {
+                "your_moves": {k: diff[k] for k in ("faders", "pans", "settings")},
+                "locked": [f"{l['kind']} {l['track']} {l['param']}" for l in diff["locks"]],
+                "kept_by_the_master": [e["title"] for e in rep.get("what_i_changed", []) if e["title"].startswith("POLISH")],
+                "changes": [f"{e['plugin']}: {e['title']}" for e in rep.get("what_i_changed", []) if not e["title"].startswith("POLISH")],
+                "score_after": (rep.get("report") or {}).get("score"),
+                "aimed_at": rep.get("compared_with"),
+                "final_bounce": final,
+                "tone_vs_references_db": compare.get("tone_vs_references_db"),
+                "final_mix": compare.get("mix"),
+                "remaining": compare.get("worst_ranges"),
+            }
+            self.state = "done"
+        self._say("done")
+
+    def _compare_profile(self, mix: str) -> dict:
+        """No references from this session (e.g. after a restart): the aimed-at profile's folder, if it has songs."""
+        rep = self.cd.master_report()
+        name = rep.get("compared_with") or ""
+        folder = DEFAULT_REFS / name
+        if folder.is_dir():
+            self.refs = sorted(p for p in folder.iterdir() if p.suffix.lower() in AUDIO_EXTENSIONS)
+        return self._compare(mix)
 
     # ---------------------------------------------------------------- helpers
     def _say(self, text: str) -> None:

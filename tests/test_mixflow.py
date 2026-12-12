@@ -215,3 +215,52 @@ def test_stops_when_the_bounce_is_only_part_of_the_song(setup, monkeypatch):
     st = wait(job, ("failed", "waiting_for_approval"))
     assert st["state"] == "failed" and "loop or a selection" in st["error"]
     assert "prescribe" not in hub.commands   # no plan from part of the song
+
+
+def test_polish_locks_your_moves_and_runs_the_pass(setup, monkeypatch, tmp_path):
+    cd, hub, refs, n = setup
+    monkeypatch.setattr(mixflow.config, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(export, "_session_name", lambda: "The Apprehended")
+    surface = {"LVox01": {"fader_db": 4.0, "pan_ring": 6}, "21_Synt": {"fader_db": -10.5, "pan_ring": 6},
+               "Gtr L": {"fader_db": -3.0, "pan_ring": 6}}
+    plugins = {"servant|LVox01": {"trim": 3.0, "comp": 47.0}, "servant|21_Synth1": {"trim": -5.0},
+               "afterlife|LVox01": {"rv_send": 12.0, "rv_decay": 1.8}, "dominatrix|Main": {"width": 100.0, "outputDb": -4.9}}
+    job = mixflow.MixJob(cd, balance=None, snapshot=lambda: json.loads(json.dumps(surface)))
+    monkeypatch.setattr(job, "_plugin_settings", lambda: json.loads(json.dumps(plugins)))
+    with pytest.raises(RuntimeError, match="no POLISH snapshot"):
+        job.start("polish", None, None)
+    job.polish_start()
+    # you fine-tune: vocal up 1.5 dB, a synth back 3 dB, a guitar panned left, more reverb
+    surface["LVox01"]["fader_db"] = 5.5
+    surface["21_Synt"]["fader_db"] = -13.5
+    surface["Gtr L"]["pan_ring"] = 2
+    plugins["afterlife|LVox01"]["rv_send"] = 18.0
+    d = job.polish_diff()
+    locks = {(l["kind"], l["track"], l["param"]) for l in d["locks"]}
+    assert ("servant", "LVox01", "trim") in locks and ("servant", "21_Synth1", "trim") in locks
+    assert ("afterlife", "LVox01", "rv_send") in locks and ("dominatrix", "Main", "width") in locks
+    assert ("afterlife", "LVox01", "rv_decay") not in locks          # untouched controls stay The Master's
+    assert len(d["faders"]) == 2 and len(d["pans"]) == 1
+    hub.stage = "applied"
+    job.start("polish", None, None)
+    st = wait(job, ("done", "failed"))
+    assert st["state"] == "done", st
+    i = hub.commands.index("polish")
+    assert hub.commands[i:] == ["polish", "refine"]
+    sent = {(l["kind"], l["track"], l["param"]) for l in hub.extras[i]["locks"]}
+    assert sent == locks
+    assert st["result"]["your_moves"]["settings"][0]["param"] == "rv_send"
+
+
+def test_polish_snapshot_is_per_song(setup, monkeypatch, tmp_path):
+    cd, hub, refs, n = setup
+    monkeypatch.setattr(mixflow.config, "data_dir", lambda: tmp_path)
+    song = {"name": "Song A"}
+    monkeypatch.setattr(export, "_session_name", lambda: song["name"])
+    job = mixflow.MixJob(cd, balance=None, snapshot=lambda: {"Vox": {"fader_db": 0.0, "pan_ring": 6}})
+    monkeypatch.setattr(job, "_plugin_settings", lambda: {})
+    job.polish_start()
+    song["name"] = "Song B"
+    job2 = mixflow.MixJob(cd, balance=None, snapshot=lambda: {})
+    with pytest.raises(RuntimeError, match="no POLISH snapshot"):
+        job2.start("polish", None, None)

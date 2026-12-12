@@ -174,3 +174,17 @@ uv run --group dev pytest
 The tests use a pretend Studio Pro (`tests/fake_host.py`), so they run anywhere.
 
 Bugs: the bug tracker on [castledangermusic.com](https://castledangermusic.com).
+
+## POLISH: fine-tune after the mix (Overlord only)
+
+After `mix_it` is done:
+
+1. `polish_start`: Overlord snapshots every fader, pan and Mix System plugin setting.
+2. Fine-tune by ear (or ask Claude: "vocals up a little", "synths further back", "more reverb on the vocal"):
+   faders, pans, the Afterlife send, any plugin control.
+3. `polish_changes` shows what you changed. `polish` turns those changes into locks: The Master never changes
+   them again, listens to your polished mix, brings everything else back to the reference around your moves,
+   REFINEs and exports the final mix. Fader moves lock that track's Servant TRIM; pan moves lock the master
+   bus Dominatrix's WIDTH; any plugin control you moved stays as you set it. Repeat as often as you like;
+   START OVER forgets the locks. (REBEL is still there for taking a whole plugin away from The Master.)
+

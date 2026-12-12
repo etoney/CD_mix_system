@@ -379,6 +379,9 @@ def build_server():
     @_blocking
     def mix_it(step: Literal["plan", "apply"] = "plan", references_folder: str | None = None,
                profile_name: str | None = None) -> dict:
+        return _job().start(step, references_folder, profile_name)
+
+    def _job():
         global mix_job
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
@@ -386,8 +389,37 @@ def build_server():
             def balance(moves):
                 _, mx = _need_surface()
                 return mx.apply_balance(moves)
-            mix_job = mixflow.MixJob(cd, balance)
-        return mix_job.start(step, references_folder, profile_name)
+            def snapshot():
+                _, mx = _need_surface()
+                return mx.snapshot()
+            mix_job = mixflow.MixJob(cd, balance, snapshot)
+        return mix_job
+
+    @app.tool(description=(
+        "POLISH, step 1 (after mix_it is done): snapshot every fader, pan and Mix System plugin setting. Then the user "
+        "fine-tunes by ear (or asks you to: set_fader, set_pan, set_plugin), e.g. vocals up a little, an instrument "
+        "back, more Afterlife send, a pan wider. Changes nothing."))
+    @_blocking
+    def polish_start() -> dict:
+        return _job().polish_start()
+
+    @app.tool(description=(
+        "POLISH, step 2: what the user fine-tuned since polish_start (faders, pans, plugin settings). Read-only: show "
+        "it to the user before running polish."))
+    @_blocking
+    def polish_changes() -> dict:
+        job = _job()
+        if not job._load_polish():
+            raise RuntimeError("no POLISH snapshot for this song: run polish_start first")
+        return job.polish_diff()
+
+    @app.tool(description=(
+        "POLISH, step 3 (runs in the background; poll mix_status): the user's fine-tuning becomes locks The Master never "
+        "changes; it listens to the polished mix, plans everything else around those moves to bring the mix back to the "
+        "reference (UPDATE), REFINE, final export and the compare. Changes the user's plugins: get their OK first."))
+    @_blocking
+    def polish() -> dict:
+        return _job().start("polish", None, None)
 
     @app.tool(description="Progress and result of mix_it. Poll every 20-30 s while state is 'running'.")
     @_blocking
