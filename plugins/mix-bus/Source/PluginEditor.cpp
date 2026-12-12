@@ -604,9 +604,11 @@ void ChainView::rebuildTracks (const std::vector<mst::ChainPlan::TrackAdd>& adds
         for (auto& p : r.plugs) if (p.kind == "servant") hasServant = true;
         if (hasServant) { ++servants; continue; }
         if (r.track == "Guitar and bass tracks") continue;
-        if (r.track.containsIgnoreCase ("bus")) continue;   // a bus carries tracks that have their own Servants
-        r.plugs.push_back ({ "servant", "The Servant", 1, plugOrder ("servant") });
-        r.tip << (r.tip.isEmpty() ? "" : "\n") << "ADD The Servant: set its ROLE, so Mix Bus knows what this track is and can balance it.";
+        if (r.track.containsIgnoreCase ("bus")) continue;   // a bus carries tracks that have their own track plugins
+        auto which = mst::systemPluginForTrack (r.track);
+        if (which.isEmpty()) which = "Its track plugin";
+        r.plugs.push_back ({ "servant", which, 1, plugOrder ("servant") });
+        r.tip << (r.tip.isEmpty() ? "" : "\n") << "ADD " << which << " (Vocals, Guitar, Bass, Drums or Keys, whichever this track is): check its ROLE, so Mix Bus knows what this track is and can balance it.";
     }
     for (auto& r : rows)
         std::stable_sort (r.plugs.begin(), r.plugs.end(), [] (const TrackChainList::Plug& a, const TrackChainList::Plug& b) { return a.order < b.order; });
@@ -618,9 +620,9 @@ void ChainView::rebuildTracks (const std::vector<mst::ChainPlan::TrackAdd>& adds
     });
     // the standing instruction, last: The Servant on every track you want balanced
     rows.push_back ({ servants == 0 ? juce::String ("Your tracks") : juce::String ("Any other track"), "set its ROLE",
-                      "Put The Servant on every track you want balanced and set its ROLE (Lead, Rhythm, Bass, Kick...). "
+                      "Put its track plugin on every track you want balanced (Vocals, Guitar, Bass, Drums or Keys) and check its ROLE. "
                       "Then press RESET on Mix Bus and play the song, so each one hears its track.",
-                      { { "servant", "The Servant", servants == 0 && stage >= 1 ? 1 : 4, 2 } } });
+                      { { "servant", "Vocals / Guitar / Bass / Drums / Keys", servants == 0 && stage >= 1 ? 1 : 4, 2 } } });
     const int y = tracksView.getViewPositionY();
     trackList.setRows (std::move (rows), tracksView.getWidth() - 10);
     tracksView.setVisible (! trackList.empty());
@@ -657,7 +659,7 @@ void ChainView::paint (juce::Graphics& g)
         if (trackList.empty())
         {
             g.setColour (pal::paintDim); g.setFont (bodyFont (11.5f));
-            g.drawFittedText ("No Servants linked. Put The Servant on your tracks and set each one's ROLE: Mix Bus then shares the tone, "
+            g.drawFittedText ("No track plugins linked. Put Vocals, Guitar, Bass, Drums or Keys on your tracks and check each one's ROLE: Mix Bus then shares the tone, "
                               "compression and level fixes out to the tracks that cause them.", rr.toNearestInt(), juce::Justification::topLeft, 6, 0.9f);
         }
     }
@@ -1517,7 +1519,7 @@ void MasterEditor::runNextButton()
     const auto heard = proc.getDisplayFeatures (fromSaved);
     if (stage == 0 && ! (heard.valid && heard.seconds >= 20.0))
     {
-        showMessage ("PLAY YOUR SONG", "Put The Servant on every track first (it sets its ROLE from the track name; check it), so it listens along. Then press RESET and play your song "
+        showMessage ("PLAY YOUR SONG", "Put its track plugin on every track first (Vocals, Guitar, Bass, Drums or Keys; each sets its ROLE from the track name, check it), so it listens along. Then press RESET and play your song "
                                        "from the top (the whole song is best). The report fills in as it plays; "
                                        "after 20 seconds this button says PRESCRIBE.");
         return;
@@ -1745,15 +1747,15 @@ void MasterEditor::updateReport()
         su.sev = mst::Sev::info; su.area = "SET-UP";
         if (servants == 0)
         {
-            su.title = "PUT THE SERVANT ON EVERY TRACK";
-            su.body = "Before you play the song: Mix Bus on the master bus (last), The Servant on every track (each sets its ROLE from the track name: check them). "
-                      "The Servants listen along with Mix Bus, so one play-through is enough for the whole prescription.";
-            su.plugin = "THE SERVANT"; su.tip = "Insert it on each track and check its ROLE (it reads the track name), then press RESET here and play the song from the top.";
+            su.title = "PUT A TRACK PLUGIN ON EVERY TRACK";
+            su.body = "Before you play the song: Mix Bus on the master bus (last), and on every track its Mix System plugin: Vocals, Guitar, Bass, Drums or Keys "
+                      "(each sets its ROLE from the track name: check them). They listen along with Mix Bus, so one play-through is enough for the whole prescription.";
+            su.plugin = "VOCALS / GUITAR / BASS / DRUMS / KEYS"; su.tip = "Insert the matching one on each track and check its ROLE (it reads the track name), then press RESET here and play the song from the top.";
         }
         else
         {
-            su.title = juce::String (servants) + (servants == 1 ? " SERVANT LISTENING" : " SERVANTS LISTENING");
-            su.body = "Every track with The Servant is being heard along with the mix. Missing one? Add it now, then RESET and play again.";
+            su.title = juce::String (servants) + (servants == 1 ? " TRACK LISTENING" : " TRACKS LISTENING");
+            su.body = "Every track with its track plugin is being heard along with the mix. Missing one? Add it now, then RESET and play again.";
         }
         report.items.insert (report.items.begin(), su);
     }
@@ -1901,7 +1903,7 @@ void MasterEditor::timerCallback()
             chainView.tracks = proc.trackStatus();
             chainView.onTracks.clear();
             for (auto& l : cp.onTracks)   // per-track plugins now live in YOUR TRACKS; keep only general notes here
-                if (! (l.startsWith ("DEAD AIR") || l.startsWith ("FLATLINER") || l.startsWith ("LOW BLOW") || l.startsWith ("THE SERVANT")))
+                if (! (l.startsWith ("DEAD AIR") || l.startsWith ("FLATLINER") || l.startsWith ("LOW BLOW") || l.startsWith ("THE TRACK PLUGIN") || l.startsWith ("THE TRACK PLUGINS")))
                     chainView.onTracks.add (l);
             chainView.stage = proc.getChainStage();
             chainView.rebuildTracks (proc.getChainStage() >= 1 ? cp.adds : std::vector<mst::ChainPlan::TrackAdd>());
@@ -1922,7 +1924,7 @@ void MasterEditor::timerCallback()
             const auto heard = proc.getDisplayFeatures (fromSaved);
             const auto t = mmss (heard.seconds);
             juce::StringArray d;
-            d.add ("The Servant on every track (check each ROLE), Mix Bus last on the master bus. Then RESET and play your song from the top ("
+            d.add ("Its track plugin on every track (Vocals, Guitar, Bass, Drums or Keys; check each ROLE), Mix Bus last on the master bus. Then RESET and play your song from the top ("
                    + t + " heard so far). The whole song is best.");
             d.add (t + " heard. Press PRESCRIBE (top right) and Mix Bus picks your plugins and every setting.");
             d.add ("Put the plugins where the lists show: the master bus in that order, and the tracks under YOUR TRACKS. "

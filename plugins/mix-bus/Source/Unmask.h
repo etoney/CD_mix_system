@@ -194,7 +194,7 @@ inline TrackPlan planUnmaskFreak (const juce::String& id, const juce::String& tr
     p.why.add ("THRESHOLD 8 dB on the KEY bands: the cut holds through the vocal's quieter words and lets go about half a second after a line ends.");
     if (! keyHeard)
         p.why.add ("Nothing on The Freak's sidechain yet: send the lead vocal (or the lead vocal bus) to it (in Studio Pro: the sidechain button in The Freak's window), "
-                   "then press UPDATE. Until then the Servants make a smaller fixed pocket instead.");
+                   "then press UPDATE. Until then the track plugins make a smaller fixed pocket instead.");
     p.note = (what.isEmpty() ? juce::String ("NOTHING TO UNMASK HERE") : "UNMASK " + what.joinIntoString (", ") + " dB")
            + (keyHeard ? juce::String() : juce::String ("  //  NO VOCAL ON SIDECHAIN"));
     if (what.isEmpty()) p.why.add ("No track it carries hides the lead vocal: all KEY bands off.");

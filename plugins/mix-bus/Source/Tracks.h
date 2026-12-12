@@ -205,7 +205,7 @@ inline TracksResult planTracks (const Features& mix, const GenreProfile& g, std:
     bool seriesOk = mixSeries.size() >= 30;
     for (auto& s : ser) seriesOk = seriesOk && s.size() == mixSeries.size();
     const auto gains = seriesOk ? fitGains (mixSeries, ser) : std::vector<double> (tracks.size(), 1.0);
-    if (! seriesOk) res.note = "Not enough playback heard with the Servants linked to measure each track's fader; assuming they're all at 0 dB.";
+    if (! seriesOk) res.note = "Not enough playback heard with the track plugins linked to measure each track's fader; assuming they're all at 0 dB.";
 
     const size_t n = tracks.size();
     std::vector<std::array<double, kNumBands>> c (n);
@@ -702,7 +702,7 @@ inline TracksResult planTracks (const Features& mix, const GenreProfile& g, std:
             for (int b = 0; b <= 1; ++b) (roleIs (plans[i].role, { "Bass", "Kick" }) ? bottom : rest) += c[i][(size_t) b];
         if (bottom + rest > 0 && bottom / (bottom + rest) < 0.5 && bottom > 0)
             res.note << (res.note.isEmpty() ? "" : " ") << "Kick and bass make only " << juce::roundToInt (100.0 * bottom / (bottom + rest))
-                     << "% of the low end; high-pass the other tracks (The Servant's CLEAN-UP) to give them room.";
+                     << "% of the low end; high-pass the other tracks (the track plugin's CLEAN-UP) to give them room.";
     }
 
     // 4) compression: the tracks that make the mix's peaks

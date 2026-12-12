@@ -1521,7 +1521,7 @@ int main (int argc, char** argv)
         for (auto& e : p.getLog())
         {
             if (e.plugin != "Mix Bus") { confirmed = confirmed && e.confirmed; ++n; }
-            if (e.plugin == "The Servant" || e.plugin == "Vocals") ++servantEntries;
+            if (e.plugin == "Track plugin" || e.plugin == "Vocals") ++servantEntries;
             if (e.plugin == "Vocals") ++vocalsEntries;
             if ((e.plugin == "Dead Air" || e.plugin == "Flatliner") && e.detail.isNotEmpty()) ++helperEntries;
         }

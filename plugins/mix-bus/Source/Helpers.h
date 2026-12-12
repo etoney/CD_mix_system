@@ -255,7 +255,7 @@ inline TrackPlan planFlatliner (const HelperInfo& h, const GenreProfile& g)
     p.why.add ("SECTIONS ON: the ride follows where the vocal has been sitting for the last few seconds, so it evens out the words "
                "but a louder chorus stays louder and a quiet verse stays quiet.");
     p.why.add ("TARGET " + juce::String (target, 1) + " dB: where the lead sits on average, used only if you turn SECTIONS off. "
-               "The Servant's TRIM does the balance against the band.");
+               "the track plugin's TRIM does the balance against the band.");
     p.why.add ("SPEED " + juce::String (juce::roundToInt (speed)) + "%: " + (speed >= 55.0f ? "quick, to catch every word." : "natural, like a patient hand on the fader."));
     p.why.add ("GATE " + juce::String (juce::roundToInt (gate)) + " dB: the gaps between phrases sit around " + juce::String (juce::roundToInt (floor))
                + " dB; below the gate the fader freezes, so breaths and room noise aren't pushed up.");
@@ -320,7 +320,7 @@ inline void matchFlatlinerGroups (std::vector<TrackPlan>& plans, const std::vect
                 m.plan->params["output"] = 0.0f;
                 for (auto* k2 : { "range", "speed" }) if (R.plan->params.count (k2) > 0) m.plan->params[k2] = R.plan->params[k2];
                 m.plan->why.add ("A double of " + R.t->name + " (they play together " + juce::String (juce::roundToInt (together * 100.0f))
-                                 + "% of the time): same RANGE and SPEED, so the two move as one; The Servant's TRIM keeps their balance.");
+                                 + "% of the time): same RANGE and SPEED, so the two move as one; the track plugin's TRIM keeps their balance.");
             }
         }
     }
@@ -414,7 +414,7 @@ inline TrackPlan planLowBlow (const HelperInfo& h, const LowClash& clash, const 
         p.why.add (clash.kickName + " and " + clash.bassName + " fight " + juce::String (bandDefs()[(size_t) clash.band].label) + " ("
                    + bandDefs()[(size_t) clash.band].range + " Hz): their levels there are only " + juce::String (clash.gapDb, 1) + " dB apart.");
     else if (! clash.measured)
-        p.why.add ("No Servant with ROLE Kick (or Drums) and Bass, so Mix Bus can't measure the clash: genre settings. Put The Servant on both for a closer fit.");
+        p.why.add ("No track plugin with ROLE Kick (or Drums) and Bass, so Mix Bus can't measure the clash: genre settings. Put Drums and Bass on them for a closer fit.");
     p.why.add ("DEPTH -" + juce::String (juce::roundToInt (depth)) + " dB: " + depthWhy + ".");
     p.why.add ("CROSSOVER " + juce::String (juce::roundToInt (xo)) + " Hz (LOWS ONLY): " + xoWhy + ".");
     p.why.add ("RELEASE " + juce::String (juce::roundToInt (release)) + " ms, HOLD " + juce::String (juce::roundToInt (hold)) + " ms: " + relWhy + ".");
@@ -469,7 +469,7 @@ inline TrackPlan planTrackChop (const HelperInfo& h, const TrackInfo* t, const G
     p.why.add (kit ? "SHAPE SOFT: rounds the hits of a full kit, so cymbals don't crunch."
                    : "SHAPE HARD: a clean, flat cut keeps the crack of each hit.");
     p.why.add ("MODE MASTER, COLOR 0: transparent; nothing below the ceiling changes. OVERSAMPLING 2x keeps it clean without much CPU.");
-    p.why.add ("The Servant's compressor on this track is off: Cutthroat handles its peaks, with more punch than compressing them.");
+    p.why.add ("the track plugin's compressor on this track is off: Cutthroat handles its peaks, with more punch than compressing them.");
     p.note = "CEILING " + juce::String (ceiling, 1) + " dB  //  SHAVES " + juce::String (shave, 1) + " dB  //  " + (kit ? "SOFT" : "HARD");
     return p;
 }
@@ -491,7 +491,7 @@ inline TrackPlan planTrackDom (const HelperInfo& h, const TrackInfo* t, const Ge
     const auto G = genreKey (g);
     const bool heavy = G == "metal" || G == "punk" || G == "hardrock";
     float sat = 25.0f;
-    juce::String why = "no Servant measurement on this track, so a moderate amount";
+    juce::String why = "no track plugin measurement on this track, so a moderate amount";
     if (t != nullptr)
     {
         const float hd = bassHarmonicsDb (*t);
@@ -503,7 +503,7 @@ inline TrackPlan planTrackDom (const HelperInfo& h, const TrackInfo* t, const Ge
     p.params["ceiling"] = 2.0f; p.params["quality"] = 1.0f; p.params["match"] = 1.0f;
     p.why.add ("SATURATION " + juce::String (juce::roundToInt (sat)) + "% " + (heavy ? "WHIP" : "TUBE") + ": " + why + ". "
                + (heavy ? "WHIP adds the bite heavy bass needs to cut through guitars." : "TUBE adds warm, even harmonics."));
-    p.why.add ("DISCIPLINE 0, CEILING OFF: no compression or clipping here (The Servant compresses the bass).");
+    p.why.add ("DISCIPLINE 0, CEILING OFF: no compression or clipping here (The track plugin compresses the bass).");
     p.why.add ("MATCH ON: the level stays the same, so the mix balance doesn't move.");
     p.note = "SAT " + juce::String (juce::roundToInt (sat)) + "% " + (heavy ? "WHIP" : "TUBE") + "  //  MATCH ON";
     return p;

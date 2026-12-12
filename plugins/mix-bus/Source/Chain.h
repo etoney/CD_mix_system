@@ -188,12 +188,25 @@ inline juce::String trackPlugName (const juce::String& kind)
     return plugDisplayName (kind);
 }
 
+// the Mix System track plugin for a track, from its DAW name ("Lead Vox", "Rythm Gtr L", "Kick In", "Synth Pad")
+inline juce::String systemPluginForTrack (const juce::String& trackName)
+{
+    const auto n = trackName.toLowerCase();
+    auto has = [&] (std::initializer_list<const char*> w) { for (auto* x : w) if (n.contains (x)) return true; return false; };
+    if (has ({ "vox", "vocal", "voice", "bgv", "harmony", "choir" })) return "Vocals";
+    if (has ({ "bass" }) && ! has ({ "bass drum" })) return "Bass";
+    if (has ({ "kick", "snare", "drum", "tom", "hat", "overhead", "cymbal", "room", "perc" })) return "Drums";
+    if (has ({ "gtr", "guitar" })) return "Guitar";
+    if (has ({ "key", "piano", "synth", "organ", "pad", "drone", "fx", "string" })) return "Keys";
+    return {};
+}
+
 inline juce::String plugDisplayName (const juce::String& kind)
 {
     if (kind == "freak") return "The Freak";
     if (kind == "chopshop") return "Clipper";      // Mix Bus's own stages on the master bus
     if (kind == "dominatrix") return "Glue";
-    if (kind == "servant") return "The Servant";
+    if (kind == "servant") return "Track plugin";      // Vocals, Guitar, Bass, Drums or Keys (by name once linked)
     if (kind == "buzzkill") return "Dead Air";
     if (kind == "flatliner") return "Flatliner";
     if (kind == "lowblow") return "Low Blow";
@@ -367,7 +380,7 @@ inline ChainPlan planChain (const Features& in, const GenreProfile& g, bool head
     }
     if (zLra > 1.5f)
         c.onTracks.add ("FLATLINER on the lead vocal if it's the part jumping in level.");
-    c.onTracks.add ("THE SERVANT on your tracks (each sets its ROLE from the track name: check them), and Mix Bus shares the tone, compression and level fixes out to the tracks that cause them.");
+    c.onTracks.add ("THE TRACK PLUGINS on your tracks (Vocals, Guitar, Bass, Drums, Keys; each sets its ROLE from the track name: check them), and Mix Bus shares the tone, compression and level fixes out to the tracks that cause them.");
     return c;
 }
 } // namespace mst

@@ -995,7 +995,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             juce::String list;
             for (int k = 0; k < juce::jmin (3, b.carries.size()); ++k) list << (k > 0 ? ", " : "") << b.carries[k];
             if (b.carries.size() > 3) list << " and " << (b.carries.size() - 3) << " more";
-            busNotes.add ("BUS: " + bt.name + " is a bus (it carries " + list + "). Take The Servant off it: those tracks have their own Servants, "
+            busNotes.add ("BUS: " + bt.name + " is a bus (it carries " + list + "). Take The track plugin off it: those tracks have their own track plugins, "
                           "so it would count them twice. A bus only gets Flatliner (on a vocal bus) from the Mix System.");
         }
         for (int k = (int) tracks.size(); --k >= 0;)
@@ -1014,7 +1014,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         {
             busNotes.add (juce::String (mst::trackPlugName (p.kind)) + " is on " + h.track + ", a bus. Take it off: "
                           + (p.kind == "lowblow" ? "Low Blow goes on the bass track only, with the kick on its sidechain."
-                                                 : "it goes on the track itself, after that track's Servant."));
+                                                 : "it goes on the track itself, after that track's own track plugin."));
             chainPlan.leftOut.addIfNotAlreadyThere (id);
             continue;
         }
@@ -1151,12 +1151,12 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
     {
         if (t.kind != "buzzkill") continue;
         if (auto* h = findIn (humTracks, t.name))
-            t.why.insert (1, "The Servant on this track hears " + juce::String (h->hz) + " Hz hum in its quiet parts (" + juce::String (h->sec)
+            t.why.insert (1, "The track plugin on this track hears " + juce::String (h->hz) + " Hz hum in its quiet parts (" + juce::String (h->sec)
                               + " s, " + juce::String (juce::roundToInt (h->db)) + " dB over the noise around it): this is a track to clean.");
         else if (auto* c = findIn (cleanTracks, t.name); c != nullptr && t.note.contains ("NOT LEARNED"))
         {
             for (int w = t.why.size(); --w >= 0;) if (t.why[w].startsWith ("Dead Air hasn't heard") || t.why[w].startsWith ("The mix has")) t.why.remove (w);
-            t.why.insert (1, "CLEAN: The Servant on this track hears no hum, and its noise sits at " + juce::String (juce::roundToInt (c->floorDb))
+            t.why.insert (1, "CLEAN: The track plugin on this track hears no hum, and its noise sits at " + juce::String (juce::roundToInt (c->floorDb))
                               + " dBFS, far too quiet to hear. Dead Air has nothing to remove here.");
             t.note = t.note.upToFirstOccurrenceOf ("  //", false, false) + "  //  CLEAN, NOTHING TO REMOVE";
         }
@@ -1166,11 +1166,11 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         chainPlan.removeAdds ("buzzkill");
         for (auto& h : humTracks)
             if (! hasOnTrack ("buzzkill", h.name))
-                chainPlan.adds.push_back ({ "buzzkill", h.name, "The Servant on this track hears " + juce::String (h.hz) + " Hz hum in its quiet parts ("
+                chainPlan.adds.push_back ({ "buzzkill", h.name, "The track plugin on this track hears " + juce::String (h.hz) + " Hz hum in its quiet parts ("
                                             + juce::String (h.sec) + " s). Put Dead Air first on the track (right after the amp sim or DI), then press UPDATE." });
         if (humTracks.empty() && in.humSeconds >= 1.0f)
-            chainPlan.adds.push_back ({ "servant", "The track with the hum", juce::String (in.humHz) + " Hz hum in the mix, but none of your Servants hears it on its own track: "
-                                        "it's on a track without The Servant (or on a bus). Put The Servant there, play the song, and Mix Bus will point Dead Air at it." });
+            chainPlan.adds.push_back ({ "servant", "The track with the hum", juce::String (in.humHz) + " Hz hum in the mix, but none of your track plugins hears it on its own track: "
+                                        "it's on a track without The track plugin (or on a bus). Put The track plugin there, play the song, and Mix Bus will point Dead Air at it." });
     }
     else if (in.humSeconds >= 1.0f && anyBuzz)
     {   // older Servants (no noise report): if every Dead Air sits on a clean track, point at the others, the bass first
@@ -1200,13 +1200,13 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
     for (auto& sv : chainPlan.tracks)
         if (mst::wantsDrumClip (sv) && ! hasOn ("chopshop", sv.name))
             chainPlan.adds.push_back ({ "chopshop", sv.name, "Its hits make the mix's peaks. Cutthroat shaves them at the source with more punch than "
-                                        "compressing them (The Servant's compressor does the job until you add it). Put it after The Servant, then press UPDATE." });
+                                        "compressing them (the track plugin's compressor does the job until you add it). Put it after The track plugin, then press UPDATE." });
     // a bass that's thin on small speakers: Dominatrix's saturation gives it harmonics
     for (auto& t : tracks)
         if (mst::roleIs (t.role, { "Bass" }) && mst::bassHarmonicsDb (t) < mst::kThinBassDb && ! hasOn ("dominatrix", t.name))
             chainPlan.adds.push_back ({ "dominatrix", t.name, "Its 250 Hz - 2 kHz sits " + juce::String (juce::roundToInt (-mst::bassHarmonicsDb (t)))
                                         + " dB under its lows, so it all but disappears on phones and small speakers. Dominatrix's saturation adds the harmonics "
-                                        "that let it be heard there, without changing its level. Put it after The Servant, then press UPDATE." });
+                                        "that let it be heard there, without changing its level. Put it after The track plugin, then press UPDATE." });
     // UNMASK: the tracks that hide the vocal and have no Freak keyed by it yet. Three or more guitars: one
     // Freak on their bus; otherwise one on each track.
     {
@@ -1228,11 +1228,11 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             for (int k = (int) open.size(); --k >= 0;) if (tracks[open[(size_t) k]].role.containsIgnoreCase ("Guitar")) open.erase (open.begin() + k);
         }
         for (auto i : open)
-            chainPlan.adds.push_back ({ "freak", tracks[i].name, "It hides the lead vocal's range while the vocal sings. Put The Freak after The Servant, "
+            chainPlan.adds.push_back ({ "freak", tracks[i].name, "It hides the lead vocal's range while the vocal sings. Put The Freak after The track plugin, "
                                         "send the lead vocal to its sidechain, then press UPDATE. It makes room only while the vocal sings." });
         if (! names.isEmpty())
             chainPlan.onTracks.add ("UNMASK: " + names.joinIntoString (", ") + " hide the lead vocal's range. Until The Freak (keyed by the vocal) is on them, "
-                                    "their Servants make a small fixed pocket.");
+                                    "their track plugins make a small fixed pocket.");
     }
     if (! anyLowBlow && clash.found)
     {
@@ -1260,7 +1260,7 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
             const auto& name = tracks[(size_t) lead].name;
             chainPlan.adds.push_back ({ "afterlife", name, G.name + "'s songs have more space than your mix: their tails ring " + juce::String (wetter, 1)
                                         + " dB louder after a stop (about " + juce::String (G.spaceDecay, 1) + " s long). Put Afterlife on " + name
-                                        + ", after The Servant and Flatliner, then press UPDATE: Mix Bus sets a vocal plate with that decay, a tempo-locked "
+                                        + ", after its track plugin, then press UPDATE: Mix Bus sets a vocal plate with that decay, a tempo-locked "
                                         "pre-delay and ducking, so the words stay clear. (Backing vocals: one Afterlife on a bus they share.)" });
         }
     }
@@ -1285,6 +1285,13 @@ juce::String MasterProcessor::prescribe (bool fromFrozen)
         {
             const auto& a = advice[(size_t) k];
             if (hasOnTrack ("flatliner", a.where) || (a.guitar ? gtrBus : (a.backing ? backBus : leadBus))) continue;
+            // the Mix System's Vocals rides the level itself (its LEVELER): no Flatliner on a track it's on
+            bool vocalsThere = false;
+            for (auto& [pid, pr] : peers)
+                if (pr.kind == "servant" && pr.extra.getProperty ("chain", "").toString() == "vocals"
+                    && (pr.extra.getProperty ("track", "").toString().equalsIgnoreCase (a.where) || (! a.guitar && a.where.containsIgnoreCase ("vocal bus"))))
+                    vocalsThere = true;
+            if (vocalsThere) continue;
             chainPlan.adds.insert (chainPlan.adds.begin(), { "flatliner", a.where, a.why });
             chainPlan.onTracks.insert (0, "FLATLINER on " + a.where + ": " + a.why);
         }
@@ -1816,10 +1823,10 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
     if (cmd == "prescribe")
     {
         if (chainStage != 0) { finish ("There's already a prescription. Next step: " + nextStepName() + " (or start over)."); return; }
-        if (isWaitingForServants()) { finish ("Already prescribing: waiting for the Servants to finish."); return; }
+        if (isWaitingForServants()) { finish ("Already prescribing: waiting for the track plugins to finish."); return; }
         if (nextStepName() == "PLAY YOUR SONG")
         {
-            finish ("Play the song first: Mix Bus needs at least 20 seconds of it (the whole song is best), with The Servant on every track listening along.");
+            finish ("Play the song first: Mix Bus needs at least 20 seconds of it (the whole song is best), with The track plugin on every track listening along.");
             return;
         }
         requestPrescribe (finish);
@@ -1827,7 +1834,7 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
     else if (cmd == "update")
     {
         if (! chainOutdated()) { finish ("Nothing to update: no plugins were added or removed on your tracks since the prescription."); return; }
-        if (isWaitingForServants()) { finish ("Busy: waiting for the Servants to finish."); return; }
+        if (isWaitingForServants()) { finish ("Busy: waiting for the track plugins to finish."); return; }
         requestUpdate (finish);
     }
     else if (cmd == "apply")
@@ -1868,7 +1875,7 @@ void MasterProcessor::onOverlordMessage (const juce::var& m, const juce::String&
                 const auto kind = v.getProperty ("kind", "").toString(), track = v.getProperty ("track", "").toString(), param = v.getProperty ("param", "").toString();
                 if (kind.isNotEmpty() && track.isNotEmpty() && param.isNotEmpty()) polishLocks.addIfNotAlreadyThere ((kind + "|" + track + "|" + param).toLowerCase());
             }
-        if (isWaitingForServants()) { finish ("Busy: waiting for the Servants to finish."); return; }
+        if (isWaitingForServants()) { finish ("Busy: waiting for the track plugins to finish."); return; }
         chainLog.push_back ({ "Overlord", "POLISH: " + juce::String (polishLocks.size()) + " control" + (polishLocks.size() == 1 ? "" : "s") + " kept as you set them",
                               "Your fine-tuning after the mix. Mix Bus plans the rest around it.", true });
         requestUpdate (finish);
