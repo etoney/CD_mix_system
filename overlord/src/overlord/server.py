@@ -28,7 +28,8 @@ CASTLE DANGER DAW (Castle Danger's own DAW): when it's open, use the daw_* tools
 They reach everything directly: no Mackie surface, no menus, no waiting for a
 bounce. daw_session shows every track (number, name, level, pan, mute, solo)
 and every clip (id, file, start/end in seconds). daw_add_stems puts files or a
-folder in, one track each at 0:00. daw_edit makes changes (one undo step per
+folder in, one track each at 0:00 (in a project they're copied into its Audio folder;
+daw_projects makes, lists and opens projects). daw_edit makes changes (one undo step per
 call; give every change a "reason", it shows in the DAW's CLAUDE'S CHANGES panel
 where the user keeps or rejects each one): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
 on a track (role), and build each track's chain of separate effects (EQ, compressor,
@@ -643,20 +644,20 @@ def build_server():
             raise FileNotFoundError("no mix_path given and the bounce folder is empty")
         return analysis.compare(target, reference_path)
 
-    # ------------------------------------------------------- Castle Danger DAW
+    # ------------------------------------------------------- CDMC Crucible
     def _daw(command: str, timeout: float = 30.0, **args) -> dict:
         if cd is None:
             raise RuntimeError("Castle Danger Link is off")
         return cd.daw_command(command, timeout=timeout, **{k: v for k, v in args.items() if v is not None})
 
-    @app.tool(description="Castle Danger DAW: the whole session. Tracks (number, id, name, role, volume_db, pan, mute, solo, heard) "
+    @app.tool(description="CDMC Crucible: the whole session. Tracks (number, id, name, role, volume_db, pan, mute, solo, heard) "
                           "with their chain of effects (number, type, on, mix, settings) and their clips (id, name, file, start, end, "
                           "length in seconds), the playhead, whether it's playing, the session file and length.")
     @_blocking
     def daw_session() -> dict:
         return _daw("session")
 
-    @app.tool(description="Castle Danger DAW: add stems. Each audio file (WAV, AIFF, FLAC, MP3, OGG; folders are opened) gets "
+    @app.tool(description="CDMC Crucible: add stems. Each audio file (WAV, AIFF, FLAC, MP3, OGG; folders are opened) gets "
                           "its own new track, named after the file, starting at `start` seconds (0 = 0:00, the usual for stems).")
     @_blocking
     def daw_add_stems(paths: Annotated[list[str], Field(description="Audio files and/or folders (~ is fine)")],
@@ -664,7 +665,7 @@ def build_server():
         return _daw("add-stems", paths=paths, start=start)
 
     @app.tool(description=(
-        "Castle Danger DAW: change the session. `changes` run in order as ONE undo step. Each is {command, ...}:\n"
+        "CDMC Crucible: change the session. `changes` run in order as ONE undo step. Each is {command, ...}:\n"
         "- move-clip {clip, start}  (seconds; clip = id or name, or give track for a track's only clip)\n"
         "- nudge-clip {clip, ms}  (or seconds; negative = earlier)\n"
         "- clip-to-track {clip, track}\n"
@@ -691,24 +692,24 @@ def build_server():
             raise ValueError("give at least one change")
         return _daw("batch", steps=changes)
 
-    @app.tool(description="Castle Danger DAW: every effect type with its settings (name, label, min, max, default, unit), "
+    @app.tool(description="CDMC Crucible: every effect type with its settings (name, label, min, max, default, unit), "
                           "and the track roles (what can be on a track: Lead Vocal, Rhythm Guitar, Kick...).")
     @_blocking
     def daw_effect_types() -> dict:
         return _daw("effect-types")
 
-    @app.tool(description="Castle Danger DAW: take back your last daw_edit (or the user's last change), or put it back with redo=true.")
+    @app.tool(description="CDMC Crucible: take back your last daw_edit (or the user's last change), or put it back with redo=true.")
     @_blocking
     def daw_undo(redo: bool = False) -> dict:
         return _daw("redo" if redo else "undo")
 
-    @app.tool(description="Castle Danger DAW: play, stop, 'start' (stop and back to 0:00), or move the playhead (position, seconds).")
+    @app.tool(description="CDMC Crucible: play, stop, 'start' (stop and back to 0:00), or move the playhead (position, seconds).")
     @_blocking
     def daw_transport(action: Literal["play", "stop", "start", "position"] = "position",
                       position: Annotated[float | None, Field(ge=0)] = None) -> dict:
         return _daw("transport", action=action, position=position)
 
-    @app.tool(description="Castle Danger DAW: export the mix (every track as heard: levels, pans, mutes, solos, chains; reverb "
+    @app.tool(description="CDMC Crucible: export the mix (every track as heard: levels, pans, mutes, solos, chains; reverb "
                           "and delay tails included) to a WAV, faster than real time, and measure it. compare=true compares it "
                           "to the session's reference (or reference_path), loudness-matched. track = render that one track "
                           "alone, through its chain. Without path it goes to the bounce folder.")
@@ -729,7 +730,7 @@ def build_server():
         return out
 
     @app.tool(description=(
-        "Castle Danger DAW: fill each track's chain so the mix moves toward the reference. Renders the mix and each track "
+        "CDMC Crucible: fill each track's chain so the mix moves toward the reference. Renders the mix and each track "
         "alone, compares the mix to the reference (tone band by band, dynamics, width), and works out the changes: a "
         "starting chain for what's on each track (its role), EQ moves on the tracks that carry each band that's off, "
         "compression from the dynamics, and pans for double-tracked rhythm guitars when the reference is wider. "
@@ -740,7 +741,7 @@ def build_server():
     def daw_fill_chains(reference_path: str | None = None, apply: bool = False) -> dict:
         return chainmatch.fill(lambda command, **args: _daw(command, timeout=600.0, **args), reference_path, apply)
 
-    @app.tool(description="Castle Danger DAW: Claude's changes, each with its reason and status (pending, kept, rejected). "
+    @app.tool(description="CDMC Crucible: Claude's changes, each with its reason and status (pending, kept, rejected). "
                           "action=keep or reject with change = its id or \"all\". Reject takes back just that change. "
                           "The user does this in the DAW too; only reject when they ask.")
     @_blocking
@@ -749,27 +750,50 @@ def build_server():
             return _daw("changes")
         return _daw(action, change=str(change) if change is not None else ("all" if action == "keep" else None))
 
-    @app.tool(description="Castle Danger DAW: the session's reference songs (never part of the mix). action=add (a file or a "
+    @app.tool(description="CDMC Crucible: the session's reference songs (never part of the mix). action=add (a file or a "
                           "folder), remove, select (makes it the active one, used by daw_render compare and daw_fill_chains), "
                           "or list. The user switches between the mix and the reference with R in the DAW, loudness-matched.")
     @_blocking
     def daw_references(action: Literal["list", "add", "remove", "select"] = "list", path: str | None = None) -> dict:
         return _daw("references", action=action, path=path)
 
-    @app.tool(description="Castle Danger DAW: mix versions, whole snapshots of the session kept in it. action=save (name), load "
+    @app.tool(description="CDMC Crucible: mix versions, whole snapshots of the session kept in it. action=save (name), load "
                           "(name; switches the session to it), delete, list. Make two or three takes (e.g. \"drier\", "
                           "\"wetter\") as versions so the user can pick by ear; tell them the names.")
     @_blocking
     def daw_versions(action: Literal["list", "save", "load", "delete"] = "list", name: str | None = None) -> dict:
         return _daw("versions", action=action, name=name)
 
-    @app.tool(description="Castle Danger DAW: a new empty session, open a .cdsession, or save (path optional once it has a file). "
+    @app.tool(description="CDMC Crucible: a new empty (untitled) session, open a .crucible project or older .cdsession file, or "
+                          "save (path optional once it has a file). For projects use daw_projects. "
                           "Ask before new or open if the session has unsaved changes (daw_session 'saved').")
     @_blocking
     def daw_file(action: Literal["new", "open", "save"], path: str | None = None) -> dict:
         if action == "open" and not path:
-            raise ValueError("give the path of a .cdsession to open")
+            raise ValueError("give the path of a .crucible or .cdsession to open")
         return _daw(action, path=path)
+
+    @app.tool(description="CDMC Crucible projects. A project is a folder: <Name>/<Name>.crucible, Audio/ (the stems, copied in), "
+                          "References/, Bounces/ (exports and daw_render output). action=list (the Projects screen: name, path, "
+                          "changed, tracks, last export, and the default location), new (name, location optional, copy_audio "
+                          "default true; makes the folder and opens it empty: then daw_add_stems), open (name or path from the list), "
+                          "save_as (name, location: turns the open session into a project, copying its stems and references in). "
+                          "Ask the user for the name and where to keep it before new or save_as; ask before open if there are "
+                          "unsaved changes.")
+    @_blocking
+    def daw_projects(action: Literal["list", "new", "open", "save_as"] = "list", name: str | None = None,
+                     location: str | None = None, copy_audio: bool = True, path: str | None = None) -> dict:
+        if action == "list":
+            return _daw("projects")
+        if action == "open":
+            if not (name or path):
+                raise ValueError("give the project's name (from action=list) or its path")
+            return _daw("open-project", name=name or path)
+        if not name:
+            raise ValueError("give the project a name")
+        if action == "new":
+            return _daw("new-project", name=name, location=location, copy_audio=copy_audio)
+        return _daw("save-as-project", name=name, location=location)
 
     @app.tool(description="Analyze a folder of stems: each stem's loudness and peak, its level relative to the sum, its main frequency band, and which stems compete in the same band.")
     @_blocking

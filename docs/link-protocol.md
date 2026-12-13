@@ -19,7 +19,7 @@ Overlord's side is `overlord/src/overlord/cdlink.py`. Change them together, and 
 | `servant` | **Vocals, Guitar, Drums, Bass, Keys** | `extra.chain` says which (`"vocals"`, `"guitar"`...); `name` is its display name |
 | `overlord` | **Overlord** | a client only: it never becomes the hub and never sends `status` |
 | `testhost` | the end-to-end test hosts | test only (`shared/LinkHost.h`) |
-| `daw` | **Castle Danger DAW** (repo cd_daw) | the DAW itself; not a plugin (Overlord keeps it apart from the plugin list) |
+| `daw` | **CDMC Crucible** (repo cd_daw) | the DAW itself; not a plugin (Overlord keeps it apart from the plugin list) |
 
 The kind `servant` is historical: Mix Bus plans every track plugin the way it planned The Servant, so the track
 plugins speak The Servant's language.
@@ -102,22 +102,27 @@ that's already there: a noise gate on Guitar (`gateOn`, `gateThr`, `gateRange`) 
 `clip` on Drums, the Vocals LEVELER, Bass's KICK SPACE, Mix Bus's DYNAMIC EQ. Afterlife is an optional note. Only
 a track with no track plugin at all is still asked for.
 
-## Castle Danger DAW messages
+## CDMC Crucible messages
 
 The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status` every second
-(`name` "Castle Danger DAW", `version`, `extra` {file, tracks, length, playing}) and answers `hello`.
+(`name` "CDMC Crucible", `version`, `extra` {file, tracks, length, playing}) and answers `hello`.
 
 - `daw-command` {request, command, args} from Overlord → `daw-result` {request, command, ok, error?, result}
   to the sender. Every command that changes the session is one undo step.
 
 | command | args | result |
 |---|---|---|
-| `session` | | the whole session: tracks {number, id, name, role, volume_db, pan, mute, solo, heard, chain [{number, id, type, on, mix, settings}], clips [{id, name, file, start, end, length, offset}]}, file, saved, length, playhead, playing |
+| `session` | | the whole session: tracks {number, id, name, role, volume_db, pan, mute, solo, heard, chain [{number, id, type, on, mix, settings}], clips [{id, name, file, start, end, length, offset}]}, file, project, saved, length, playhead, playing; each track also has trim_db (null until gain staged) |
 | `add-stems` | paths (files or folders) or path, start | each file on its own new track |
 | `add-clip` | track, path, start | one file onto a track |
 | `move-clip` / `nudge-clip` | clip (id or name; or track for its only clip), start / ms or seconds | the clip's new place |
 | `clip-to-track` | clip, track | |
 | `set-track` | track, volume_db or change_db, pan (-1..1), mute, solo, name, role | the track's settings |
+| `gain-stage` | tracks (default all), target_db (-18), peak_ceiling_db (-6), keep_balance (true) | per track: rms_db, peak_db, trim_db; each stem's input trim (first in its chain) set from its level, the faders taking it back; also allowed inside `batch` |
+| `projects` | | the Projects screen's list {name, path, missing, modified, tracks, last_export} and default_location |
+| `new-project` | name, location, copy_audio (true) | makes `<location>/<name>/` (`<name>.crucible`, Audio, References, Bounces) and opens it empty |
+| `open-project` | name (from `projects`) or path | the session |
+| `save-as-project` | name, location | the open session becomes a project: stems and references copied in, clips repointed |
 | `effect-types` | | every effect type with its settings (name, label, min, max, default, unit), and the track roles |
 | `add-effect` | track, type, position (1 = first), settings {}, mix, on, key | the effect |
 | `set-effect` | track, effect (number, type or id), settings {}, mix, on, key | the effect |

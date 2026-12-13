@@ -11,7 +11,7 @@ docs/link-protocol.md.
               built in. Asked with master-query, driven with master-command.
   track plugins (Vocals, Guitar, Drums, Bass, Keys) kind "servant", extra.chain
               names which; they report what their track sends to the mix.
-  Castle Danger DAW  kind "daw": the DAW itself. Driven with daw-command
+  CDMC Crucible  kind "daw": the DAW itself. Driven with daw-command
               {request, command, args}, answered with daw-result
               {request, command, ok, error?, result}. Not a plugin: it is kept
               apart from plugins().
@@ -102,7 +102,7 @@ class CDLink:
         # the OVERLORD panel in Mix Bus: what Overlord is doing (sent every 2 s), and its APPROVE / STOP buttons
         self.panel_status: dict = {"state": "idle"}
         self.on_action = None          # callable(action: str) for "approve" / "stop" from the panel
-        self.daw: Peer | None = None   # the Castle Danger DAW, when it's open
+        self.daw: Peer | None = None   # the CDMC Crucible, when it's open
         self.daw_replies: dict[str, dict] = {}   # daw-result by request id
         self._beat: threading.Thread | None = None
 
@@ -310,7 +310,7 @@ class CDLink:
 
     # ------------------------------------------------------------ the DAW
     def daw_peer(self, wait: float = 1.5) -> Peer:
-        """The Castle Danger DAW on the link (it says hello every second)."""
+        """The CDMC Crucible on the link (it says hello every second)."""
         end = time.time() + wait
         with self.lock:
             while time.time() < end:
@@ -320,8 +320,8 @@ class CDLink:
             if self.daw is not None and time.time() - self.daw.seen < STALE_S:
                 return self.daw
         if not self.connected:
-            raise LookupError("Castle Danger DAW isn't open (nothing is listening on the Castle Danger Link).")
-        raise LookupError("Castle Danger DAW isn't open.")
+            raise LookupError("CDMC Crucible isn't open (nothing is listening on the Castle Danger Link).")
+        raise LookupError("CDMC Crucible isn't open.")
 
     def daw_command(self, command: str, timeout: float = 30.0, **args) -> dict:
         """Run one DAW command and return its result. Raises RuntimeError with the DAW's reason if it fails."""
@@ -334,7 +334,7 @@ class CDLink:
                 self.changed.wait(timeout=0.1)
             reply = self.daw_replies.pop(req, None)
         if reply is None:
-            raise TimeoutError(f"Castle Danger DAW didn't answer '{command}' in {timeout:.0f} s.")
+            raise TimeoutError(f"CDMC Crucible didn't answer '{command}' in {timeout:.0f} s.")
         if not reply.get("ok"):
             raise RuntimeError(str(reply.get("error") or f"'{command}' failed"))
         return reply.get("result") or {}

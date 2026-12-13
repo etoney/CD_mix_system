@@ -128,7 +128,7 @@ adjust them (tracks it can't tell apart on the surface, or whose volume is autom
 on its track plugin's MIX TRIM instead). Then it APPLYs, bounces, REFINEs, bounces the final mix and shows you how close it got to
 your references, range by range. Nothing changes in your plugins before you say go.
 
-### Castle Danger DAW
+### CDMC Crucible
 
 When Castle Danger's own DAW (cd_daw) is open, Overlord runs it directly over Castle Danger Link:
 no Mackie surface, no menus, no waiting for bounces. Ask "load the stems in ~/Music/Song and mix them":

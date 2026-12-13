@@ -1,4 +1,4 @@
-"""Castle Danger DAW, end to end: Overlord's real link client runs the real DAW engine (cd_daw's
+"""CDMC Crucible, end to end: Overlord's real link client runs the real DAW engine (cd_daw's
 `DawTests --serve`, the DAW with no window) over Castle Danger Link, the way Claude does.
 
 Needs that binary: set CD_DAW_TESTS to its path (cd_daw's CI does). Skipped otherwise.

@@ -1,4 +1,4 @@
-"""Fill Castle Danger DAW's track chains so the mix moves toward a reference song.
+"""Fill CDMC Crucible's track chains so the mix moves toward a reference song.
 
 plan() turns measurements (the mix, the reference, each track alone) into DAW commands, each with
 the reason a person would give. Nothing here talks to the DAW: server.daw_fill_chains renders,
