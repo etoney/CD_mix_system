@@ -32,8 +32,11 @@ folder in, one track each at 0:00. daw_edit makes changes (one undo step per
 call; give every change a "reason", it shows in the DAW's CLAUDE'S CHANGES panel
 where the user keeps or rejects each one): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
 on a track (role), and build each track's chain of separate effects (EQ, compressor,
-gate, saturation, reverb, delay, chorus, flanger, phaser, dynamic EQ, ducker;
-daw_effect_types lists their settings). A dynamic EQ or ducker can listen to another
+gate, saturation, reverb, delay, chorus, flanger, phaser, dynamic EQ, ducker,
+de-esser, resonance suppressor; daw_effect_types lists their settings). A de-esser
+turns down "s" sounds only while they happen (listen = 1 plays only what it removes);
+a resonance suppressor finds narrow peaks that ring out (fizz, honk, room notes)
+and cuts them only while they stick out. A dynamic EQ or ducker can listen to another
 track ("key"): guitars keyed to the lead vocal make room for it while it sings, the
 bass keyed to the kick ducks under each hit. Every effect has a mix (0 dry .. 1 all effect), so no parallel
 tracks; the chain runs before the track's level and pan. There is no mixer:
@@ -668,6 +671,8 @@ def build_server():
         "key (dynamic-eq and ducker only) = the track it listens to, or \"none\": a dynamic-eq on a guitar keyed to the "
         "lead vocal cuts its bands only while the vocal sings; a ducker on the bass keyed to the kick dips the bass's low end on "
         "each hit.\n"
+        "de-esser settings: freq_hz, amount_db (most cut), threshold_db (sensitivity), release_ms, listen. "
+        "resonance settings: depth_db, sensitivity_db, sharpness (Q), speed_ms, low_hz, high_hz.\n"
         "- move-effect {track, effect, position}, remove-effect {track, effect}\n"
         "effect = its number in the track's chain (1 = first), its type if there's only one, or its id. "
         "Types and their settings: daw_effect_types.\n"
