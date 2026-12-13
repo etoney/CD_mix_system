@@ -15,7 +15,7 @@ from pathlib import Path
 import anyio
 from pydantic import Field
 
-from . import __version__, analysis, cdlink, config, export, gainstage, mixflow, studio_app
+from . import __version__, analysis, cdlink, chainmatch, config, export, gainstage, mixflow, studio_app
 from .mcu import BUTTONS, MASTER, MCUSurface
 from .midi_port import MidiLink
 from .mixer import Mixer
@@ -29,12 +29,16 @@ They reach everything directly: no Mackie surface, no menus, no waiting for a
 bounce. daw_session shows every track (number, name, level, pan, mute, solo)
 and every clip (id, file, start/end in seconds). daw_add_stems puts files or a
 folder in, one track each at 0:00. daw_edit makes changes (one undo step per
-call): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
+call; give every change a "reason", it shows in the DAW's CLAUDE'S CHANGES panel
+where the user keeps or rejects each one): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
 on a track (role), and build each track's chain of separate effects (EQ, compressor,
 gate, saturation, reverb, delay, chorus, flanger, phaser; daw_effect_types lists
 their settings). Every effect has a mix (0 dry .. 1 all effect), so no parallel
 tracks; the chain runs before the track's level and pan. There is no mixer:
-everything is on the tracks. daw_render
+everything is on the tracks. To mix toward a reference: daw_references (add the
+song), daw_fill_chains (plan; show it and ask; then apply), daw_render compare=true,
+and run daw_fill_chains again to refine. daw_versions keeps takes to compare.
+daw_render
 exports the mix (faster than real time) and measures it, or compares it to a
 reference. daw_undo takes back your last change. The user watches the DAW while
 you work: say what you changed and why, and make small moves (1-2 dB) and
@@ -689,19 +693,60 @@ def build_server():
                       position: Annotated[float | None, Field(ge=0)] = None) -> dict:
         return _daw("transport", action=action, position=position)
 
-    @app.tool(description="Castle Danger DAW: export the mix (every track as heard: levels, pans, mutes, solos) to a WAV, faster "
-                          "than real time, and measure it. Give reference_path to compare it to a reference song instead "
-                          "(loudness-matched, like compare_to_reference). Without path it goes to the bounce folder.")
+    @app.tool(description="Castle Danger DAW: export the mix (every track as heard: levels, pans, mutes, solos, chains; reverb "
+                          "and delay tails included) to a WAV, faster than real time, and measure it. compare=true compares it "
+                          "to the session's reference (or reference_path), loudness-matched. track = render that one track "
+                          "alone, through its chain. Without path it goes to the bounce folder.")
     @_blocking
-    def daw_render(path: str | None = None, reference_path: str | None = None, analyze: bool = True,
-                   bits: Literal[16, 24, 32] = 24) -> dict:
-        r = _daw("render", timeout=600.0, path=path, bits=bits)
+    def daw_render(path: str | None = None, compare: bool = False, reference_path: str | None = None, analyze: bool = True,
+                   track: str | int | None = None, bits: Literal[16, 24, 32] = 24) -> dict:
+        r = _daw("render", timeout=600.0, path=path, bits=bits, track=track)
         out = {"render": r}
-        if reference_path:
-            out["comparison"] = analysis.compare(r["path"], reference_path)
+        ref = reference_path
+        if compare and not ref:
+            ref = _daw("session").get("active_reference") or None
+            if not ref:
+                raise ValueError("the session has no reference song: add one with daw_references, or give reference_path")
+        if ref:
+            out["comparison"] = analysis.compare(r["path"], ref)
         elif analyze:
             out["analysis"] = analysis.analyze_file(r["path"])
         return out
+
+    @app.tool(description=(
+        "Castle Danger DAW: fill each track's chain so the mix moves toward the reference. Renders the mix and each track "
+        "alone, compares the mix to the reference (tone band by band, dynamics, width), and works out the changes: a "
+        "starting chain for what's on each track (its role), EQ moves on the tracks that carry each band that's off, "
+        "compression from the dynamics, and pans for double-tracked rhythm guitars when the reference is wider. "
+        "apply=false (default) returns the plan with a reason for every change: show the user and ask. apply=true sends "
+        "it as one step; each change then waits in the DAW's CLAUDE'S CHANGES panel, where the user keeps or rejects it "
+        "on its own. Run it again after a render to refine: moves are partial (about 70%, at most 6 dB a pass)."))
+    @_blocking
+    def daw_fill_chains(reference_path: str | None = None, apply: bool = False) -> dict:
+        return chainmatch.fill(lambda command, **args: _daw(command, timeout=600.0, **args), reference_path, apply)
+
+    @app.tool(description="Castle Danger DAW: Claude's changes, each with its reason and status (pending, kept, rejected). "
+                          "action=keep or reject with change = its id or \"all\". Reject takes back just that change. "
+                          "The user does this in the DAW too; only reject when they ask.")
+    @_blocking
+    def daw_changes(action: Literal["list", "keep", "reject"] = "list", change: str | int | None = None) -> dict:
+        if action == "list":
+            return _daw("changes")
+        return _daw(action, change=str(change) if change is not None else ("all" if action == "keep" else None))
+
+    @app.tool(description="Castle Danger DAW: the session's reference songs (never part of the mix). action=add (a file or a "
+                          "folder), remove, select (makes it the active one, used by daw_render compare and daw_fill_chains), "
+                          "or list. The user switches between the mix and the reference with R in the DAW, loudness-matched.")
+    @_blocking
+    def daw_references(action: Literal["list", "add", "remove", "select"] = "list", path: str | None = None) -> dict:
+        return _daw("references", action=action, path=path)
+
+    @app.tool(description="Castle Danger DAW: mix versions, whole snapshots of the session kept in it. action=save (name), load "
+                          "(name; switches the session to it), delete, list. Make two or three takes (e.g. \"drier\", "
+                          "\"wetter\") as versions so the user can pick by ear; tell them the names.")
+    @_blocking
+    def daw_versions(action: Literal["list", "save", "load", "delete"] = "list", name: str | None = None) -> dict:
+        return _daw("versions", action=action, name=name)
 
     @app.tool(description="Castle Danger DAW: a new empty session, open a .cdsession, or save (path optional once it has a file). "
                           "Ask before new or open if the session has unsaved changes (daw_session 'saved').")

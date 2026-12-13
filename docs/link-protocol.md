@@ -126,8 +126,15 @@ The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status
 | `batch` | steps [{command, ...args}] | all of them as ONE undo step |
 | `undo` / `redo` | | the session after |
 | `transport` | action (play, stop, start, position), position | playhead, playing |
-| `render` | path?, bits (16, 24, 32 float) | path, seconds, render_seconds, peak_db, rms_db |
+| `render` | path?, bits (16, 24, 32 float), track? | path, seconds, render_seconds, peak_db, rms_db, loudness |
 | `new` / `open` {path} / `save` {path?} | | |
+| `changes` | | Claude's changes: [{id, what, reason, status (pending, kept, rejected), can_reject}], pending |
+| `keep` / `reject` | change (id or "all") | the list after; reject takes back just that change (one undo step) |
+| `references` | action (list, add, remove, select), path | references, active |
+| `versions` | action (list, save, load, delete), name | versions, current |
+
+Any change command (or a batch step) can carry `reason`: it's recorded with the change for the CLAUDE'S CHANGES
+panel. `render` also takes `track` (that track alone, through its chain) and returns `loudness` (K-weighted).
 
 Tracks are named by number (1 = top), id, or name (exact, or a unique part). Changing a result returns
 `{result, session}`; `batch` returns `{results, session}`.

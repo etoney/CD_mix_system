@@ -1,0 +1,251 @@
+"""Fill Castle Danger DAW's track chains so the mix moves toward a reference song.
+
+plan() turns measurements (the mix, the reference, each track alone) into DAW commands, each with
+the reason a person would give. Nothing here talks to the DAW: server.daw_fill_chains renders,
+measures, calls plan(), and sends the result as one batch, so every change lands in the DAW's
+CLAUDE'S CHANGES panel to be kept or rejected on its own.
+
+Moves are deliberately partial (about 70% of a difference, at most 6 dB per pass): render, compare
+and run it again, and the moves shrink as the mix closes in on the reference.
+"""
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Callable
+
+from . import analysis
+from .analysis import BAND_HINTS
+
+# A sensible starting chain for each kind of track (type, settings, mix). Only effects a track doesn't
+# already have are added; existing effects are adjusted, never duplicated.
+ROLE_BASE: dict[str, list[tuple[str, dict, float]]] = {
+    "Lead Vocal": [("eq", {"highpass_hz": 90}, 1.0),
+                   ("compressor", {"threshold_db": -20, "ratio": 3, "attack_ms": 5, "release_ms": 120}, 1.0),
+                   ("reverb", {"size": 0.45, "predelay_ms": 30, "lowcut_hz": 250}, 0.12)],
+    "Backing Vocal": [("eq", {"highpass_hz": 120}, 1.0),
+                      ("compressor", {"threshold_db": -22, "ratio": 4, "attack_ms": 5, "release_ms": 120}, 1.0),
+                      ("reverb", {"size": 0.55, "predelay_ms": 20, "lowcut_hz": 300}, 0.18)],
+    "Lead Guitar": [("eq", {"highpass_hz": 90, "lowpass_hz": 12000}, 1.0),
+                    ("delay", {"time_ms": 375, "feedback": 0.25, "tone_hz": 4500}, 0.12),
+                    ("reverb", {"size": 0.5, "predelay_ms": 20, "lowcut_hz": 300}, 0.1)],
+    "Rhythm Guitar": [("eq", {"highpass_hz": 80, "lowpass_hz": 13000}, 1.0)],
+    "Acoustic Guitar": [("eq", {"highpass_hz": 80}, 1.0),
+                        ("compressor", {"threshold_db": -20, "ratio": 3, "attack_ms": 10, "release_ms": 150}, 1.0)],
+    "Bass": [("eq", {"highpass_hz": 35}, 1.0),
+             ("compressor", {"threshold_db": -20, "ratio": 4, "attack_ms": 20, "release_ms": 150}, 1.0)],
+    "Kick": [("eq", {"highpass_hz": 30}, 1.0),
+             ("compressor", {"threshold_db": -14, "ratio": 4, "attack_ms": 15, "release_ms": 100}, 1.0)],
+    "Snare": [("eq", {"highpass_hz": 80}, 1.0),
+              ("compressor", {"threshold_db": -16, "ratio": 4, "attack_ms": 10, "release_ms": 120}, 1.0),
+              ("reverb", {"size": 0.3, "predelay_ms": 10, "lowcut_hz": 300}, 0.08)],
+    "Toms": [("eq", {"highpass_hz": 60}, 1.0)],
+    "Overheads": [("eq", {"highpass_hz": 200}, 1.0)],
+    "Room": [("compressor", {"threshold_db": -25, "ratio": 6, "attack_ms": 10, "release_ms": 200}, 1.0)],
+    "Drums": [("eq", {"highpass_hz": 30}, 1.0),
+              ("compressor", {"threshold_db": -16, "ratio": 3, "attack_ms": 15, "release_ms": 120}, 1.0)],
+    "Percussion": [("eq", {"highpass_hz": 150}, 1.0)],
+    "Keys": [("eq", {"highpass_hz": 60}, 1.0)],
+    "Piano": [("eq", {"highpass_hz": 50}, 1.0)],
+    "Synth": [("eq", {"highpass_hz": 50}, 1.0)],
+    "Strings": [("eq", {"highpass_hz": 60}, 1.0), ("reverb", {"size": 0.6, "predelay_ms": 20}, 0.15)],
+}
+
+# Which EQ control moves each band: (setting for the gain, settings that place it)
+BAND_EQ: dict[str, tuple[str, dict]] = {
+    "sub": ("low_db", {"low_hz": 60}),
+    "bass": ("low_db", {"low_hz": 120}),
+    "low_mids": ("mid1_db", {"mid1_hz": 300, "mid1_q": 1.0}),
+    "mids": ("mid1_db", {"mid1_hz": 1000, "mid1_q": 0.8}),
+    "upper_mids": ("mid2_db", {"mid2_hz": 3000, "mid2_q": 1.0}),
+    "presence": ("mid2_db", {"mid2_hz": 5500, "mid2_q": 1.0}),
+    "air": ("high_db", {"high_hz": 10000}),
+}
+
+DYNAMIC_ROLES = {"Lead Vocal", "Backing Vocal", "Bass", "Kick", "Snare", "Drums", "Acoustic Guitar"}
+TONE_STEP = 0.7         # share of a tonal difference fixed in one pass
+MAX_MOVE_DB = 6.0       # largest EQ move in one pass
+MIN_BAND_DIFF_DB = 1.5  # smaller differences are left alone
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def _r(v: float, n: int = 1) -> float:
+    return round(float(v), n)
+
+
+def _chain(track: dict) -> list[dict]:
+    return track.get("chain") or []
+
+
+def _has(track: dict, kind: str) -> dict | None:
+    for e in _chain(track):
+        if e.get("type") == kind:
+            return e
+    return None
+
+
+def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
+    """session: the DAW's session. mix / ref: analysis.analyze() reports (with their "_spectrum").
+    tracks: track name -> analyze() report of that track alone. Returns {"changes": [...], "summary": [...]}.
+    Every change is a DAW command with a "reason"."""
+    changes: list[dict] = []
+    summary: list[str] = []
+    heard = [t for t in session.get("tracks", []) if t.get("heard", True)]
+    pending_eq: dict[str, dict] = {}       # track name -> eq settings to add with its new EQ
+
+    # 1. starting chains for what's on each track
+    for t in heard:
+        role = t.get("role") or "Other"
+        for kind, settings, mix_amt in ROLE_BASE.get(role, []):
+            if _has(t, kind):
+                continue
+            step = {"command": "add-effect", "track": t["name"], "type": kind, "settings": dict(settings), "mix": mix_amt,
+                    "reason": f"A {role.lower()} usually starts with a {kind} here; it's set as a starting point and tuned below."}
+            changes.append(step)
+            if kind == "eq":
+                pending_eq[t["name"]] = step["settings"]
+            t.setdefault("chain", []).append({"type": kind, "settings": dict(settings), "mix": mix_amt, "_new": True})
+
+    # 2. tone: each band that's off moves on the tracks that carry most of it
+    ms = mix["_spectrum"]["band_share_db"]
+    rs = ref["_spectrum"]["band_share_db"]
+    per_track_eq: dict[str, dict[str, tuple[float, str, str]]] = {}   # track -> eq gain setting -> (move, band, reason)
+    for band, hint in BAND_HINTS.items():
+        a, b = ms.get(band), rs.get(band)
+        if a is None or b is None:
+            continue
+        d = a - b
+        if abs(d) < MIN_BAND_DIFF_DB:
+            continue
+        powers = []
+        for t in heard:
+            rep = tracks.get(t["name"])
+            if rep:
+                lvl = rep["_spectrum"]["band_level_db"].get(band)
+                if lvl is not None and lvl > -120:
+                    powers.append((10 ** (lvl / 10), t))
+        if not powers:
+            continue
+        powers.sort(key=lambda p: -p[0])
+        total = sum(p for p, _ in powers)
+        picked, covered = [], 0.0
+        for p, t in powers[:2]:
+            picked.append(t)
+            covered += p
+            if covered >= 0.6 * total:
+                break
+        move = _clamp(-d * TONE_STEP, -MAX_MOVE_DB, MAX_MOVE_DB)
+        more = "more" if d > 0 else "less"
+        gain_key, placement = BAND_EQ[band]
+        for t in picked:
+            reason = (f"The mix has {_r(abs(d))} dB {more} {band.replace('_', ' ')} than the reference ({hint}); "
+                      f"{t['name']} carries most of it, so {'cut' if move < 0 else 'boost'} {_r(abs(move))} dB there.")
+            slots = per_track_eq.setdefault(t["name"], {})
+            if gain_key not in slots or abs(move) > abs(slots[gain_key][0]):
+                slots[gain_key] = (move, band, reason)
+        summary.append(f"{band}: {_r(d)} dB vs the reference")
+
+    for name, slots in per_track_eq.items():
+        t = next(x for x in heard if x["name"] == name)
+        eq = _has(t, "eq")
+        for gain_key, (move, band, reason) in slots.items():
+            placement = BAND_EQ[band][1]
+            current = float((eq or {}).get("settings", {}).get(gain_key, 0.0))
+            settings = {gain_key: _r(_clamp(current + move, -12, 12))}
+            settings.update(placement)
+            if name in pending_eq:          # its EQ is being added in this plan: put the move in the same step
+                pending_eq[name].update(settings)
+                for c in changes:
+                    if c["command"] == "add-effect" and c["track"] == name and c["type"] == "eq":
+                        c["reason"] += " " + reason
+            else:
+                changes.append({"command": "set-effect", "track": name, "effect": "eq", "settings": settings, "reason": reason})
+
+    # 3. dynamics: how much the mix swings against the reference
+    pm = (mix.get("dynamics") or {}).get("peak_to_loudness_ratio_db")
+    pr = (ref.get("dynamics") or {}).get("peak_to_loudness_ratio_db")
+    if pm is not None and pr is not None and abs(pm - pr) >= 2.0:
+        d = pm - pr
+        summary.append(f"dynamics: {_r(d)} dB {'more' if d > 0 else 'less'} peak-to-loudness than the reference")
+        for t in heard:
+            if (t.get("role") or "") not in DYNAMIC_ROLES:
+                continue
+            comp = _has(t, "compressor")
+            if comp is None:
+                continue
+            s = comp.get("settings", {})
+            thr = float(s.get("threshold_db", -18))
+            ratio = float(s.get("ratio", 4))
+            if d > 0:
+                new = {"threshold_db": _r(_clamp(thr - min(6.0, d), -50, 0)), "ratio": _r(_clamp(ratio + 1, 1, 8))}
+                why = (f"The mix peaks {_r(d)} dB further above its loudness than the reference does; "
+                       f"more compression on {t['name']} evens it out.")
+            else:
+                new = {"threshold_db": _r(_clamp(thr + min(6.0, -d), -50, 0)), "ratio": _r(_clamp(ratio - 1, 1.5, 8))}
+                why = (f"The mix is {_r(-d)} dB more squashed than the reference; easing {t['name']}'s compressor "
+                       f"gives back some punch.")
+            if comp.get("_new"):
+                for c in changes:
+                    if c["command"] == "add-effect" and c["track"] == t["name"] and c["type"] == "compressor":
+                        c["settings"].update(new)
+                        c["reason"] += " " + why
+            else:
+                changes.append({"command": "set-effect", "track": t["name"], "effect": "compressor", "settings": new, "reason": why})
+
+    # 4. width: rhythm guitars in the middle when the reference is wide
+    sm = (mix.get("stereo") or {}).get("side_to_mid_db")
+    sr = (ref.get("stereo") or {}).get("side_to_mid_db")
+    if sm is not None and sr is not None and sr - sm >= 3.0:
+        gtrs = [t for t in heard if t.get("role") == "Rhythm Guitar" and abs(float(t.get("pan", 0))) < 0.05]
+        if len(gtrs) >= 2:
+            for i, t in enumerate(gtrs[:2]):
+                n = t["name"].lower()
+                side = -0.8 if (" r" not in n and "right" not in n and (i == 0 or " l" in n or "left" in n)) else 0.8
+                changes.append({"command": "set-track", "track": t["name"], "pan": side,
+                                "reason": f"The reference is {_r(sr - sm)} dB wider; double-tracked rhythm guitars panned "
+                                          f"{'left' if side < 0 else 'right'} open the mix up."})
+            summary.append(f"width: {_r(sm - sr)} dB narrower than the reference")
+
+    lm = (mix.get("loudness") or {}).get("integrated_lufs")
+    lr = (ref.get("loudness") or {}).get("integrated_lufs")
+    if lm is not None and lr is not None and abs(lm - lr) >= 1:
+        summary.append(f"loudness: the mix is {_r(abs(lm - lr))} LU {'quieter' if lm < lr else 'louder'} than the reference "
+                       f"(the chains don't chase loudness; that's for the master)")
+    if not changes:
+        summary.append("the mix is already close to the reference in tone, dynamics and width")
+    return {"changes": changes, "summary": summary}
+
+
+def fill(run: Callable[..., dict], reference_path: str | None = None, apply: bool = False) -> dict:
+    """Render the mix and each heard track, measure them and the reference, and plan (and optionally apply)
+    the chain changes. run(command, **args) runs one DAW command (Overlord's link, or a test's)."""
+    session = run("session")
+    ref = reference_path or session.get("active_reference")
+    if not ref:
+        raise ValueError("the session has no reference song: add one with daw_references, or give reference_path")
+    if not session.get("tracks"):
+        raise ValueError("the session is empty: add stems first")
+    tmp = Path(tempfile.mkdtemp(prefix="cd_fill_"))
+
+    def measure(path: str) -> dict:
+        a, rate = analysis.read_audio(path)
+        return analysis.analyze(a, rate)
+
+    mix = measure(run("render", path=str(tmp / "mix.wav"), bits=32)["path"])
+    ref_rep = measure(ref)
+    tracks = {}
+    for t in session["tracks"]:
+        if t.get("heard", True):
+            tracks[t["name"]] = measure(run("render", path=str(tmp / f"track{t['number']}.wav"), bits=32, track=t["id"])["path"])
+    for f in tmp.glob("*.wav"):
+        f.unlink(missing_ok=True)
+    result = plan(session, mix, ref_rep, tracks)
+    result["reference"] = ref
+    if apply and result["changes"]:
+        done = run("batch", steps=result["changes"])
+        result["applied"] = len(result["changes"])
+        result["pending_changes"] = (done.get("session") or {}).get("pending_changes")
+    return result

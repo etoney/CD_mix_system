@@ -114,6 +114,32 @@ def test_claude_builds_and_mixes_a_session(daw, tmp_path):
     r = daw.daw_command("undo")
     assert r["session"]["tracks"][0]["chain"] == []
 
+    # step 2: a reference, Claude fills the chains toward it, the user keeps one change and rejects another
+    from overlord import chainmatch
+    ref = tmp_path / "Reference.wav"
+    t = np.arange(int(3 * SR)) / SR
+    write_wav(ref, (0.5 * np.sin(2 * np.pi * 3000 * t)).astype(np.float32).reshape(-1, 1), SR)   # all upper mids
+    r = daw.daw_command("references", action="add", path=str(ref))
+    assert r["active"] == str(ref)
+    run = lambda c, **a: daw.daw_command(c, timeout=600, **a)
+    daw.daw_command("keep", change="all")                              # what came before is settled
+    planned = chainmatch.fill(run)
+    assert planned["changes"] and all(c.get("reason") for c in planned["changes"])
+    assert daw.daw_command("session")["pending_changes"] == 0          # a plan changes nothing by itself
+    applied = chainmatch.fill(run, apply=True)
+    ch = daw.daw_command("changes")
+    assert ch["pending"] == applied["applied"] > 0
+    first, last = ch["changes"][-applied["applied"]], ch["changes"][-1]
+    daw.daw_command("keep", change=str(first["id"]))
+    r = daw.daw_command("reject", change=str(last["id"]))
+    statuses = {c["id"]: c["status"] for c in r["changes"]}
+    assert statuses[first["id"]] == "kept" and statuses[last["id"]] == "rejected"
+    r = daw.daw_command("render", path=str(tmp_path / "after.wav"), bits=32)
+    assert Path(r["path"]).exists()
+    daw.daw_command("versions", action="save", name="filled")
+    daw.daw_command("keep", change="all")
+    assert daw.daw_command("versions")["versions"] == ["filled"]
+
     # mistakes come back as reasons Claude can act on
     with pytest.raises(RuntimeError, match="no clip"):
         daw.daw_command("move-clip", clip="Bass", start=1)

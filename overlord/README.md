@@ -134,7 +134,14 @@ When Castle Danger's own DAW (cd_daw) is open, Overlord runs it directly over Ca
 no Mackie surface, no menus, no waiting for bounces. Ask "load the stems in ~/Music/Song and mix them":
 Claude adds the stems, lines them up, sets levels and pans, exports the mix in seconds and measures it
 against your references. Each change is one undo step in the DAW, and you watch it happen. Tools:
-`daw_session`, `daw_add_stems`, `daw_edit`, `daw_undo`, `daw_transport`, `daw_render`, `daw_file`.
+`daw_session`, `daw_add_stems`, `daw_edit`, `daw_undo`, `daw_transport`, `daw_render`, `daw_file`,
+`daw_effect_types`, `daw_references`, `daw_fill_chains`, `daw_changes`, `daw_versions`.
+
+To mix toward a song you like: add it as a reference, then ask Claude to "fill the chains to match the
+reference". It renders the mix and each track, compares the mix to the reference band by band, and plans
+the changes (a starting chain for what's on each track, EQ moves on the tracks that carry each band that's
+off, compression from the dynamics, pans for double guitars). It shows you the plan first; once applied,
+every change waits in the DAW's CLAUDE'S CHANGES panel with its reason, to keep or reject on its own.
 
 ### Asking for anything
 

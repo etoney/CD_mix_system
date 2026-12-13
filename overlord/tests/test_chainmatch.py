@@ -1,0 +1,85 @@
+"""chainmatch.plan: from measurements to DAW changes, each with a reason."""
+from overlord import chainmatch
+
+BANDS = ["sub", "bass", "low_mids", "mids", "upper_mids", "presence", "air"]
+
+
+def rep(shares, levels=None, plr=10.0, side=-12.0, lufs=-14.0):
+    return {"_spectrum": {"band_share_db": dict(zip(BANDS, shares)),
+                          "band_level_db": dict(zip(BANDS, levels or shares))},
+            "dynamics": {"peak_to_loudness_ratio_db": plr}, "stereo": {"side_to_mid_db": side},
+            "loudness": {"integrated_lufs": lufs}}
+
+
+def track(name, role, chain=None, pan=0.0, n=1):
+    return {"number": n, "id": f"id{n}", "name": name, "role": role, "chain": chain or [], "pan": pan, "heard": True}
+
+
+FLAT = [-12, -8, -9, -7, -10, -12, -16]
+
+
+def test_starting_chains_from_roles_and_nothing_else_when_close():
+    s = {"tracks": [track("Lead Vox", "Lead Vocal"), track("Bass DI", "Bass", n=2)]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Lead Vox": rep(FLAT), "Bass DI": rep(FLAT)})
+    kinds = [(c["track"], c["type"]) for c in out["changes"]]
+    assert kinds == [("Lead Vox", "eq"), ("Lead Vox", "compressor"), ("Lead Vox", "reverb"), ("Bass DI", "eq"), ("Bass DI", "compressor")]
+    assert all(c["reason"] for c in out["changes"])
+
+
+def test_existing_effects_are_not_added_twice():
+    s = {"tracks": [track("Bass", "Bass", chain=[{"type": "eq", "settings": {"low_db": 0}, "mix": 1}])]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Bass": rep(FLAT)})
+    assert [c["type"] for c in out["changes"]] == ["compressor"]
+
+
+def test_too_much_bass_is_cut_on_the_track_that_carries_it():
+    mix = FLAT.copy(); mix[1] += 4          # 4 dB more bass than the reference
+    s = {"tracks": [track("Bass", "Bass", chain=[{"type": "eq", "settings": {"low_db": 1.0}}, {"type": "compressor", "settings": {}}]),
+                    track("Vox", "Lead Vocal", n=2, chain=[{"type": "eq", "settings": {}}, {"type": "compressor", "settings": {}},
+                                                            {"type": "reverb", "settings": {}}])]}
+    tracks = {"Bass": rep(FLAT, levels=[-10, -3, -12, -20, -30, -40, -50]),
+              "Vox": rep(FLAT, levels=[-60, -40, -15, -8, -10, -12, -20])}
+    out = chainmatch.plan(s, rep(mix), rep(FLAT), tracks)
+    eq = [c for c in out["changes"] if c["command"] == "set-effect" and c["effect"] == "eq"]
+    assert len(eq) == 1 and eq[0]["track"] == "Bass"
+    assert eq[0]["settings"]["low_db"] == round(1.0 - 4 * 0.7, 1) and eq[0]["settings"]["low_hz"] == 120
+    assert "4.0 dB more bass" in eq[0]["reason"] and "Bass carries most of it" in eq[0]["reason"]
+
+
+def test_a_new_eq_takes_the_move_in_the_same_step():
+    mix = FLAT.copy(); mix[4] -= 3          # short of upper mids
+    s = {"tracks": [track("Gtr", "Rhythm Guitar")]}
+    out = chainmatch.plan(s, rep(mix), rep(FLAT), {"Gtr": rep(FLAT)})
+    eqs = [c for c in out["changes"] if c.get("type") == "eq" or c.get("effect") == "eq"]
+    assert len(eqs) == 1 and eqs[0]["command"] == "add-effect"
+    assert eqs[0]["settings"]["mid2_db"] == 2.1 and eqs[0]["settings"]["highpass_hz"] == 80
+
+
+def test_moves_are_capped():
+    mix = FLAT.copy(); mix[6] += 15
+    s = {"tracks": [track("OH", "Overheads", chain=[{"type": "eq", "settings": {}}])]}
+    out = chainmatch.plan(s, rep(mix), rep(FLAT), {"OH": rep(FLAT)})
+    assert out["changes"][0]["settings"]["high_db"] == -6.0
+
+
+def test_a_mix_that_swings_more_gets_more_compression():
+    comp = {"type": "compressor", "settings": {"threshold_db": -18, "ratio": 3}}
+    s = {"tracks": [track("Vox", "Lead Vocal", chain=[{"type": "eq"}, comp, {"type": "reverb"}]),
+                    track("Gtr", "Rhythm Guitar", n=2, chain=[{"type": "eq"}])]}
+    out = chainmatch.plan(s, rep(FLAT, plr=14), rep(FLAT, plr=9), {"Vox": rep(FLAT), "Gtr": rep(FLAT)})
+    c = [x for x in out["changes"] if x.get("effect") == "compressor"]
+    assert len(c) == 1 and c[0]["track"] == "Vox" and c[0]["settings"] == {"threshold_db": -23.0, "ratio": 4.0}
+    assert "5.0 dB further" in c[0]["reason"]
+
+
+def test_double_guitars_are_panned_when_the_reference_is_wider():
+    s = {"tracks": [track("Gtr L", "Rhythm Guitar", chain=[{"type": "eq"}]), track("Gtr R", "Rhythm Guitar", n=2, chain=[{"type": "eq"}])]}
+    out = chainmatch.plan(s, rep(FLAT, side=-20), rep(FLAT, side=-10), {"Gtr L": rep(FLAT), "Gtr R": rep(FLAT)})
+    pans = {c["track"]: c["pan"] for c in out["changes"] if c["command"] == "set-track"}
+    assert pans == {"Gtr L": -0.8, "Gtr R": 0.8}
+
+
+def test_loudness_is_only_reported():
+    s = {"tracks": [track("Gtr", "Rhythm Guitar", chain=[{"type": "eq"}])]}
+    out = chainmatch.plan(s, rep(FLAT, lufs=-20), rep(FLAT, lufs=-9), {"Gtr": rep(FLAT)})
+    assert out["changes"] == [] and any("11.0 LU quieter" in x for x in out["summary"])
