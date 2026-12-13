@@ -28,11 +28,11 @@ FLAT = [-12, -8, -9, -7, -10, -12, -16]
 
 
 def test_starting_chains_from_roles_and_nothing_else_when_close():
-    s = {"tracks": [track("Lead Vox", "Lead Vocal"), track("Bass DI", "Bass", n=2)]}
-    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Lead Vox": rep(FLAT), "Bass DI": rep(FLAT)})
+    s = {"tracks": [track("Lead Vox", "Lead Vocal"), track("Bass Amp", "Bass", n=2)]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Lead Vox": rep(FLAT), "Bass Amp": rep(FLAT)})
     kinds = [(c["track"], c["type"]) for c in out["changes"] if c["command"] == "add-effect" and c["track"] != "master"]
     assert kinds == [("Lead Vox", "eq"), ("Lead Vox", "rider"), ("Lead Vox", "compressor"), ("Lead Vox", "de-esser"),
-                     ("Lead Vox", "resonance"), ("Lead Vox", "reverb"), ("Bass DI", "eq"), ("Bass DI", "multiband"), ("Bass DI", "compressor")]
+                     ("Lead Vox", "resonance"), ("Lead Vox", "reverb"), ("Bass Amp", "eq"), ("Bass Amp", "multiband"), ("Bass Amp", "compressor")]
     assert out["changes"][-1]["command"] == "headroom" and out["changes"][-1]["peak_db"] == -6
     assert all(c["reason"] for c in out["changes"])
 
@@ -103,6 +103,19 @@ def test_the_master_keeps_the_low_end_mono_once():
     assert len(m) == 1 and m[0]["type"] == "width" and m[0]["settings"]["mono_below_hz"] == 120
     s["master"] = {"chain": [{"type": "width"}]}
     assert not [c for c in chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Bass": rep(FLAT)})["changes"] if c.get("track") == "master"]
+
+
+def test_di_tracks_are_muted_and_left_out():
+    assert all(chainmatch.is_di(n) for n in ("23_BassDI", "Gtr DI", "DI Bass", "bass_di", "Bass DI 2"))
+    assert not any(chainmatch.is_di(n) for n in ("Diary Lead", "Dist Gtr", "Kick In", "Audio 1", "Radio"))
+    s = {"tracks": [track("23_BassDI", "Bass"), track("24_BassAmp", "Bass", n=2), track("Old DI", "Bass", n=3)]}
+    s["tracks"][2]["mute"] = True
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"24_BassAmp": rep(FLAT), "23_BassDI": rep(FLAT)})
+    mutes = [c for c in out["changes"] if c["command"] == "set-track" and c.get("mute")]
+    assert [m["track"] for m in mutes] == ["23_BassDI"]            # already-muted DIs are left as they are
+    assert out["changes"][0] is mutes[0]                            # first, before anything else
+    assert not [c for c in out["changes"] if c.get("track") in ("23_BassDI", "Old DI") and c is not mutes[0]]
+    assert all("23_BassDI" not in c.get("tracks", []) for c in out["changes"])
 
 
 def test_close_drums_are_lined_up_with_the_overheads_first():

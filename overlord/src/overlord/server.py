@@ -40,8 +40,10 @@ high/low-pass, low/high shelves and four mid bands. The master has its own chain
 (track "master" in daw_edit: glue compression, width with mono_below_hz for the low end);
 set-master sets its level. Every mix ends at -6 dBFS true peak (headroom for a mastering
 chain later): headroom does it, and daw_fill_chains ends with it. "align" lines up two
-tracks recorded from the same source (a close drum and the overheads, a DI and its amp):
-it finds the offset and polarity and sets a Phase effect. A de-esser
+tracks recorded from the same source (a close drum and the overheads, two mics on one amp):
+it finds the offset and polarity and sets a Phase effect. DI tracks (a dry recording before
+the amp, e.g. "23_BassDI") are never part of the mix: keep them muted (daw_fill_chains mutes
+them first and leaves them out). A de-esser
 turns down "s" sounds only while they happen (listen = 1 plays only what it removes);
 a resonance suppressor finds narrow peaks that ring out (fizz, honk, room notes)
 and cuts them only while they stick out. Gain staging comes before any processing:

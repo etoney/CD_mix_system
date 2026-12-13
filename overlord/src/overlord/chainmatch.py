@@ -9,6 +9,7 @@ Moves are deliberately partial (about 70% of a difference, at most 6 dB per pass
 and run it again, and the moves shrink as the mix closes in on the reference.
 """
 from __future__ import annotations
+import re
 
 import tempfile
 from pathlib import Path
@@ -86,6 +87,14 @@ def _r(v: float, n: int = 1) -> float:
     return round(float(v), n)
 
 
+_DI = re.compile(r"(?:^|[^A-Za-z]|(?<=[a-z]))DI(?![A-Za-z])")
+
+
+def is_di(name: str) -> bool:
+    """A DI track by its name: "23_BassDI", "Gtr DI", "DI Bass", "bass_di"."""
+    return bool(_DI.search(name or "") or re.search(r"(?:^|[^A-Za-z])di(?![A-Za-z])", name or ""))
+
+
 def _chain(track: dict) -> list[dict]:
     return track.get("chain") or []
 
@@ -103,7 +112,14 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
     Every change is a DAW command with a "reason"."""
     changes: list[dict] = []
     summary: list[str] = []
-    heard = [t for t in session.get("tracks", []) if t.get("heard", True)]
+    # DI tracks are a recording source (re-amp or reference), never part of the mix: muted, and left out of everything
+    for t in session.get("tracks", []):
+        if is_di(t.get("name", "")) and not t.get("mute"):
+            changes.append({"command": "set-track", "track": t["name"], "mute": True,
+                            "reason": f"{t['name']} is a DI (the dry recording before the amp): it's muted, so it isn't part of the mix."})
+    if any(is_di(t.get("name", "")) for t in session.get("tracks", [])):
+        summary.append("DI tracks are muted and left out of the mix.")
+    heard = [t for t in session.get("tracks", []) if t.get("heard", True) and not is_di(t.get("name", ""))]
     pending_eq: dict[str, dict] = {}       # track name -> eq settings to add with its new EQ
 
     # 0a. phase: close drum mics lined up with the overheads before anything else (they share a source)
