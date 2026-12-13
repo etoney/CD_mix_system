@@ -56,6 +56,11 @@ tracks; the chain runs before the track's level and pan. There is no mixer:
 everything is on the tracks. To mix toward a reference: daw_references (add the
 song), daw_fill_chains (plan; show it and ask; then apply), daw_render compare=true,
 and run daw_fill_chains again to refine. daw_versions keeps takes to compare.
+Crucible also mixes on its own (its MIX, REFINE and MASTER buttons; daw_stage presses
+them): MIX runs every step and pass with no approvals and ends at -6 dBFS; the user then
+makes their own changes; REFINE keeps those exactly as they are and fits the rest of the
+mix around them; MASTER adds the mastering chain (-9 LUFS, true peak -1 dBFS) and exports
+the master. When the user asks Crucible to mix, use daw_stage rather than daw_fill_chains.
 daw_render
 exports the mix (faster than real time) and measures it, or compares it to a
 reference. daw_undo takes back your last change. The user watches the DAW while
@@ -756,6 +761,20 @@ def build_server():
     @_blocking
     def daw_fill_chains(reference_path: str | None = None, apply: bool = False) -> dict:
         return chainmatch.fill(lambda command, **args: _daw(command, timeout=600.0, **args), reference_path, apply)
+
+    @app.tool(description=(
+        "CDMC Crucible's own mix engine, the buttons under its header. action mix: mutes DI tracks, lines up the drums, "
+        "gain stages, builds chains, then works in passes (balance, tone, dynamics, pans) toward the active reference until "
+        "it stops getting closer, ending at -6 dBFS true peak; nothing waits for approval. refine: after the user's own "
+        "changes, keeps whatever they changed exactly as they left it and fits the rest around it. master: the mastering "
+        "chain (tone, glue, limiter) to -9 LUFS with the true peak at -1 dBFS, then exports the master to Bounces. "
+        "status: what it's doing, the stage, and the report of what it did and why. wait=true returns when it's done "
+        "(minutes on a long song); otherwise it starts and you can poll status."))
+    @_blocking
+    def daw_stage(action: Literal["mix", "refine", "master", "status"] = "status", wait: bool = False) -> dict:
+        if action == "status":
+            return _daw("mix-status")
+        return _daw(action, timeout=3600.0 if wait else 30.0, wait=wait)
 
     @app.tool(description="CDMC Crucible: Claude's changes, each with its reason and status (pending, kept, rejected). "
                           "action=keep or reject with change = its id or \"all\". Reject takes back just that change. "

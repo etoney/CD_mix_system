@@ -121,6 +121,8 @@ The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status
 | `gain-stage` | tracks (default all), target_db (-18), peak_ceiling_db (-6), keep_balance (true) | per track: rms_db, peak_db, trim_db; each stem's input trim (first in its chain) set from its level, the faders taking it back; also allowed inside `batch` |
 | `set-master` | volume_db or change_db | the master level (dB) |
 | `headroom` | peak_db (-6) | renders the mix, measures its true peak (4x oversampled) and sets the master level so it lands at peak_db; true_peak_db, master_db, peak_now_db |
+| `mix` / `refine` / `master` | wait (false) | Crucible's own engine, the MIX / REFINE / MASTER buttons. mix: DI muted, drums aligned, gain staged, starting chains, then passes (balance, tone, dynamics, pans) until it stops getting closer to the reference, ending at -6 dBFS true peak; no approvals. refine: whatever the user changed since the last pass is kept (locked) and the rest refitted. master: tone, glue and a limiter to -9 LUFS, true peak -1 dBFS, exported to Bounces. Without wait it starts and returns the status; with wait it returns when done |
+| `mix-status` | | stage (stems, mixed, mastered), running, doing, step, progress (0..1), pass, summary [lines], error, kept_as_you_left_them [track names], master_file |
 | `align` | track, to, max_ms (10) | offset_ms, delayed, polarity_flipped, correlation_before/after; a Phase effect (delay, polarity) on the early / flipped track |
 | `projects` | | the Projects screen's list {name, path, missing, modified, tracks, last_export} and default_location |
 | `new-project` | name, location, copy_audio (true) | makes `<location>/<name>/` (`<name>.crucible`, Audio, References, Bounces) and opens it empty |
