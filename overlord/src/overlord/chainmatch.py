@@ -102,6 +102,15 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
     heard = [t for t in session.get("tracks", []) if t.get("heard", True)]
     pending_eq: dict[str, dict] = {}       # track name -> eq settings to add with its new EQ
 
+    # 0. gain staging first: every stem reaches its chain at the same level, so the compressors (and the
+    #    other level-driven effects) respond as they're set. The DAW measures each stem and sets its trim.
+    unstaged = [t["name"] for t in heard if t.get("trim_db") is None]
+    if unstaged:
+        changes.append({"command": "gain-stage", "tracks": unstaged,
+                        "reason": "Gain staging before any processing: each stem's input trim brings it to -18 dBFS "
+                                  "(peaks under -6) so every compressor is hit evenly; the faders take it back so the balance holds."})
+        summary.append(f"Gain staged {len(unstaged)} track{'s' if len(unstaged) != 1 else ''} to -18 dBFS before the chains.")
+
     # 1. starting chains for what's on each track
     for t in heard:
         role = t.get("role") or "Other"
@@ -268,7 +277,9 @@ def fill(run: Callable[..., dict], reference_path: str | None = None, apply: boo
     result = plan(session, mix, ref_rep, tracks)
     result["reference"] = ref
     if apply and result["changes"]:
+        before = run("session").get("pending_changes") or 0
         done = run("batch", steps=result["changes"])
-        result["applied"] = len(result["changes"])
+        # gain staging makes one change per trim and fader, so count what the DAW recorded
+        result["applied"] = ((done.get("session") or {}).get("pending_changes") or 0) - before
         result["pending_changes"] = (done.get("session") or {}).get("pending_changes")
     return result

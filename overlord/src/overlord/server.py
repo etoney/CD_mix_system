@@ -36,7 +36,10 @@ gate, saturation, reverb, delay, chorus, flanger, phaser, dynamic EQ, ducker,
 de-esser, resonance suppressor; daw_effect_types lists their settings). A de-esser
 turns down "s" sounds only while they happen (listen = 1 plays only what it removes);
 a resonance suppressor finds narrow peaks that ring out (fizz, honk, room notes)
-and cuts them only while they stick out. A dynamic EQ or ducker can listen to another
+and cuts them only while they stick out. Gain staging comes before any processing:
+gain-stage gives every stem an input trim (first in its chain) so it reaches its effects
+at -18 dBFS with peaks under -6, and the faders take the trims back so the balance holds;
+daw_fill_chains starts with it for any track that isn't staged yet. A dynamic EQ or ducker can listen to another
 track ("key"): guitars keyed to the lead vocal make room for it while it sings, the
 bass keyed to the kick ducks under each hit. Every effect has a mix (0 dry .. 1 all effect), so no parallel
 tracks; the chain runs before the track's level and pan. There is no mixer:
@@ -673,6 +676,8 @@ def build_server():
         "each hit.\n"
         "de-esser settings: freq_hz, amount_db (most cut), threshold_db (sensitivity), release_ms, listen. "
         "resonance settings: depth_db, sensitivity_db, sharpness (Q), speed_ms, low_hz, high_hz.\n"
+        "- gain-stage {tracks (default all), target_db (-18), peak_ceiling_db (-6), keep_balance (true)}: each stem's input trim "
+        "set from its measured level so every chain is hit evenly; the faders take the trims back. Do this before setting effects.\n"
         "- move-effect {track, effect, position}, remove-effect {track, effect}\n"
         "effect = its number in the track's chain (1 = first), its type if there's only one, or its id. "
         "Types and their settings: daw_effect_types.\n"

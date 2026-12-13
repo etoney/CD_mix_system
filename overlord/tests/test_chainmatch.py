@@ -11,8 +11,17 @@ def rep(shares, levels=None, plr=10.0, side=-12.0, lufs=-14.0):
             "loudness": {"integrated_lufs": lufs}}
 
 
-def track(name, role, chain=None, pan=0.0, n=1):
-    return {"number": n, "id": f"id{n}", "name": name, "role": role, "chain": chain or [], "pan": pan, "heard": True}
+def track(name, role, chain=None, pan=0.0, n=1, trim=0.0):
+    return {"number": n, "id": f"id{n}", "name": name, "role": role, "chain": chain or [], "pan": pan, "heard": True,
+            "trim_db": trim}
+
+
+def test_gain_staging_comes_first_for_stems_that_arent_staged():
+    s = {"tracks": [track("Vox", "Lead Vocal", trim=None), track("Bass", "Bass", n=2)]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Vox": rep(FLAT), "Bass": rep(FLAT)})
+    first = out["changes"][0]
+    assert first["command"] == "gain-stage" and first["tracks"] == ["Vox"] and "-18 dBFS" in first["reason"]
+    assert not any(c["command"] == "gain-stage" for c in out["changes"][1:])
 
 
 FLAT = [-12, -8, -9, -7, -10, -12, -16]
