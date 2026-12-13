@@ -1,0 +1,5 @@
+mix-bus 0.1.0 Mix Bus
+vocals 0.1.0 Vocals
+guitar 0.1.0 Guitar
+drums 0.1.0 Drums
+bass 0.1.0 Bass
