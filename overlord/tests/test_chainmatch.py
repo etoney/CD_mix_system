@@ -79,8 +79,23 @@ def test_a_mix_that_swings_more_gets_more_compression():
                     track("Gtr", "Rhythm Guitar", n=2, chain=[{"type": "eq"}])]}
     out = chainmatch.plan(s, rep(FLAT, plr=14), rep(FLAT, plr=9), {"Vox": rep(FLAT), "Gtr": rep(FLAT)})
     c = [x for x in out["changes"] if x.get("effect") == "compressor"]
-    assert len(c) == 1 and c[0]["track"] == "Vox" and c[0]["settings"] == {"threshold_db": -23.0, "ratio": 4.0}
-    assert "5.0 dB further" in c[0]["reason"]
+    # from the gain-staged level (-18 dBFS): a lead vocal's anchor is -22 dB at 3:1; 5 dB more swing -> -24.5 dB at 4.7:1
+    assert len(c) == 1 and c[0]["track"] == "Vox" and c[0]["settings"] == {"threshold_db": -24.5, "ratio": 4.7}
+    assert "5.0 dB further" in c[0]["reason"] and "-18 dBFS" in c[0]["reason"]
+
+
+def test_compression_never_stacks_up_and_stays_near_the_staged_level():
+    """A compressor already pushed down to -32 dB (an earlier pass) is set back from the -18 dBFS staged level,
+    and a second pass with the same measurements changes nothing."""
+    comp = {"type": "compressor", "settings": {"threshold_db": -32, "ratio": 6}}
+    s = {"tracks": [track("Vox", "Lead Vocal", chain=[{"type": "eq"}, {"type": "rider"}, comp, {"type": "de-esser"}, {"type": "resonance"}, {"type": "reverb"}])],
+         "master": {"chain": [{"type": "width"}]}}
+    out = chainmatch.plan(s, rep(FLAT, plr=16.7), rep(FLAT, plr=10), {"Vox": rep(FLAT)})
+    c = [x for x in out["changes"] if x.get("effect") == "compressor"][0]
+    assert -26.0 <= c["settings"]["threshold_db"] <= -22.0 and c["settings"]["ratio"] <= 6.0, c
+    comp["settings"] = dict(c["settings"])
+    again = chainmatch.plan(s, rep(FLAT, plr=16.7), rep(FLAT, plr=10), {"Vox": rep(FLAT)})
+    assert not [x for x in again["changes"] if x.get("effect") == "compressor"]
 
 
 def test_double_guitars_are_panned_when_the_reference_is_wider():
@@ -116,6 +131,17 @@ def test_di_tracks_are_muted_and_left_out():
     assert out["changes"][0] is mutes[0]                            # first, before anything else
     assert not [c for c in out["changes"] if c.get("track") in ("23_BassDI", "Old DI") and c is not mutes[0]]
     assert all("23_BassDI" not in c.get("tracks", []) for c in out["changes"])
+
+
+def test_room_is_made_for_the_main_lead_not_a_double():
+    def t(name, role, n, length):
+        x = track(name, role, n=n); x["clips"] = [{"length": length}]; return x
+    s = {"tracks": [t("40_LeadVox2DT2", "Lead Vocal", 1, 177), t("38_LeadVox2", "Lead Vocal", 2, 177),
+                    t("35_LeadVox1", "Lead Vocal", 3, 67), t("25_ElecGtr", "Rhythm Guitar", 4, 174)],
+         "master": {"chain": [{"type": "width"}]}}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {n["name"]: rep(FLAT) for n in s["tracks"]})
+    keys = {c.get("key") for c in out["changes"] if c.get("type") == "dynamic-eq"}
+    assert keys == {"38_LeadVox2"}
 
 
 def test_close_drums_are_lined_up_with_the_overheads_first():

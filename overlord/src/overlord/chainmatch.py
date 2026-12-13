@@ -23,7 +23,7 @@ from .analysis import BAND_HINTS
 ROLE_BASE: dict[str, list[tuple[str, dict, float]]] = {
     "Lead Vocal": [("eq", {"highpass_hz": 90}, 1.0),
                    ("rider", {"target_db": -18, "range_db": 6, "speed_ms": 300}, 1.0),
-                   ("compressor", {"threshold_db": -20, "ratio": 3, "attack_ms": 5, "release_ms": 120}, 1.0),
+                   ("compressor", {"threshold_db": -22, "ratio": 3, "attack_ms": 5, "release_ms": 120}, 1.0),
                    ("de-esser", {"freq_hz": 5500, "amount_db": 6, "threshold_db": -10}, 1.0),
                    ("resonance", {"depth_db": 3, "low_hz": 800, "high_hz": 6000}, 1.0),
                    ("reverb", {"size": 0.45, "predelay_ms": 30, "lowcut_hz": 250}, 0.12)],
@@ -38,23 +38,23 @@ ROLE_BASE: dict[str, list[tuple[str, dict, float]]] = {
     "Rhythm Guitar": [("eq", {"highpass_hz": 80, "lowpass_hz": 13000}, 1.0),
                       ("resonance", {"depth_db": 4, "low_hz": 1500, "high_hz": 8000}, 1.0)],
     "Acoustic Guitar": [("eq", {"highpass_hz": 80}, 1.0),
-                        ("compressor", {"threshold_db": -20, "ratio": 3, "attack_ms": 10, "release_ms": 150}, 1.0),
+                        ("compressor", {"threshold_db": -21, "ratio": 3, "attack_ms": 10, "release_ms": 150}, 1.0),
                         ("resonance", {"depth_db": 3, "low_hz": 200, "high_hz": 6000}, 1.0)],
     "Bass": [("eq", {"highpass_hz": 35}, 1.0),
              ("multiband", {"low_hz": 120, "high_hz": 2500, "low_threshold_db": -22, "low_ratio": 3}, 1.0),
-             ("compressor", {"threshold_db": -20, "ratio": 4, "attack_ms": 20, "release_ms": 150}, 1.0)],
+             ("compressor", {"threshold_db": -21, "ratio": 4, "attack_ms": 20, "release_ms": 150}, 1.0)],
     "Kick": [("eq", {"highpass_hz": 30}, 1.0),
              ("transient", {"attack_db": 3, "sustain_db": -2}, 1.0),
-             ("compressor", {"threshold_db": -14, "ratio": 4, "attack_ms": 15, "release_ms": 100}, 1.0)],
+             ("compressor", {"threshold_db": -16, "ratio": 4, "attack_ms": 15, "release_ms": 100}, 1.0)],
     "Snare": [("eq", {"highpass_hz": 80}, 1.0),
               ("transient", {"attack_db": 3, "sustain_db": 0}, 1.0),
               ("compressor", {"threshold_db": -16, "ratio": 4, "attack_ms": 10, "release_ms": 120}, 1.0),
               ("reverb", {"size": 0.3, "predelay_ms": 10, "lowcut_hz": 300}, 0.08)],
     "Toms": [("eq", {"highpass_hz": 60}, 1.0)],
     "Overheads": [("eq", {"highpass_hz": 200}, 1.0)],
-    "Room": [("compressor", {"threshold_db": -25, "ratio": 6, "attack_ms": 10, "release_ms": 200}, 1.0)],
+    "Room": [("compressor", {"threshold_db": -24, "ratio": 6, "attack_ms": 10, "release_ms": 200}, 1.0)],
     "Drums": [("eq", {"highpass_hz": 30}, 1.0),
-              ("compressor", {"threshold_db": -16, "ratio": 3, "attack_ms": 15, "release_ms": 120}, 1.0)],
+              ("compressor", {"threshold_db": -18, "ratio": 3, "attack_ms": 15, "release_ms": 120}, 1.0)],
     "Percussion": [("eq", {"highpass_hz": 150}, 1.0)],
     "Keys": [("eq", {"highpass_hz": 60}, 1.0)],
     "Piano": [("eq", {"highpass_hz": 50}, 1.0)],
@@ -73,6 +73,12 @@ BAND_EQ: dict[str, tuple[str, dict]] = {
     "air": ("high_db", {"high_hz": 10000}),
 }
 
+STAGED_DB = -18.0   # where gain staging puts every stem (RMS of the parts that play), so where compressors are set from
+# per role: the threshold (dB) and ratio that catch the peaks of a stem gain staged to STAGED_DB
+COMP_ANCHOR: dict[str, tuple[float, float]] = {
+    "Lead Vocal": (-22.0, 3.0), "Backing Vocal": (-22.0, 4.0), "Acoustic Guitar": (-21.0, 3.0), "Bass": (-21.0, 4.0),
+    "Kick": (-16.0, 4.0), "Snare": (-16.0, 4.0), "Drums": (-18.0, 3.0), "Room": (-24.0, 6.0),
+}
 DYNAMIC_ROLES = {"Lead Vocal", "Backing Vocal", "Bass", "Kick", "Snare", "Drums", "Acoustic Guitar"}
 TONE_STEP = 0.7         # share of a tonal difference fixed in one pass
 MAX_MOVE_DB = 6.0       # largest EQ move in one pass
@@ -93,6 +99,21 @@ _DI = re.compile(r"(?:^|[^A-Za-z]|(?<=[a-z]))DI(?![A-Za-z])")
 def is_di(name: str) -> bool:
     """A DI track by its name: "23_BassDI", "Gtr DI", "DI Bass", "bass_di"."""
     return bool(_DI.search(name or "") or re.search(r"(?:^|[^A-Za-z])di(?![A-Za-z])", name or ""))
+
+
+_DOUBLE = re.compile(r"(?i)(dt\d*|dbl|double|dub|harm|alt|take ?\d|copy)(?![a-z])")
+
+
+def _clip_len(t: dict) -> float:
+    return sum(float(c.get("length", 0)) for c in t.get("clips") or [])
+
+
+def _main(tracks: list[dict], role: str) -> dict | None:
+    """The main track of a role: not a double ("LeadVox2DT1", "Vox Dbl"), then the one that plays longest."""
+    cands = [t for t in tracks if t.get("role") == role]
+    if not cands:
+        return None
+    return sorted(cands, key=lambda t: (bool(_DOUBLE.search(t.get("name", ""))), -_clip_len(t)))[0]
 
 
 def _chain(track: dict) -> list[dict]:
@@ -228,16 +249,21 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
             if comp is None:
                 continue
             s = comp.get("settings", {})
-            thr = float(s.get("threshold_db", -18))
-            ratio = float(s.get("ratio", 4))
+            role = t.get("role") or ""
+            anchor, base = COMP_ANCHOR.get(role, (STAGED_DB - 4, 3.0))
+            # set from the gain-staged level every time, never from the current setting, so passes don't stack up
             if d > 0:
-                new = {"threshold_db": _r(_clamp(thr - min(6.0, d), -50, 0)), "ratio": _r(_clamp(ratio + 1, 1, 8))}
-                why = (f"The mix peaks {_r(d)} dB further above its loudness than the reference does; "
-                       f"more compression on {t['name']} evens it out.")
+                new = {"threshold_db": _r(anchor - min(4.0, d / 2)), "ratio": _r(min(6.0, base + min(2.0, d / 3)))}
+                why = (f"The mix peaks {_r(d)} dB further above its loudness than the reference does. {t['name']} reaches its "
+                       f"compressor at about {STAGED_DB:.0f} dBFS (gain staged), so a threshold of {new['threshold_db']} dB at "
+                       f"{new['ratio']}:1 catches its peaks and evens it out without squashing it.")
             else:
-                new = {"threshold_db": _r(_clamp(thr + min(6.0, -d), -50, 0)), "ratio": _r(_clamp(ratio - 1, 1.5, 8))}
-                why = (f"The mix is {_r(-d)} dB more squashed than the reference; easing {t['name']}'s compressor "
-                       f"gives back some punch.")
+                new = {"threshold_db": _r(anchor + min(4.0, -d / 2)), "ratio": _r(max(1.5, base - min(2.0, -d / 3)))}
+                why = (f"The mix is {_r(-d)} dB more squashed than the reference; {t['name']}'s compressor starts higher "
+                       f"({new['threshold_db']} dB at {new['ratio']}:1, against its {STAGED_DB:.0f} dBFS gain-staged level) to give back punch.")
+            if not comp.get("_new") and abs(float(s.get("threshold_db", 0)) - new["threshold_db"]) < 0.5 \
+                    and abs(float(s.get("ratio", 0)) - new["ratio"]) < 0.25:
+                continue   # already where it should be
             if comp.get("_new"):
                 for c in changes:
                     if c["command"] == "add-effect" and c["track"] == t["name"] and c["type"] == "compressor":
@@ -261,8 +287,8 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
             summary.append(f"width: {_r(sm - sr)} dB narrower than the reference")
 
     # 5. room for the lead vocal, and the bass under the kick (keyed effects: they only act while the key track is busy)
-    lead = next((t for t in heard if t.get("role") == "Lead Vocal"), None)
-    kick = next((t for t in heard if t.get("role") == "Kick"), None)
+    lead = _main(heard, "Lead Vocal")
+    kick = _main(heard, "Kick")
     for t in heard:
         role = t.get("role") or ""
         if lead is not None and role in ("Rhythm Guitar", "Lead Guitar", "Acoustic Guitar", "Keys", "Piano", "Synth") and not _has(t, "dynamic-eq"):
