@@ -98,6 +98,22 @@ def test_claude_builds_and_mixes_a_session(daw, tmp_path):
     c = _clicks(r["path"])
     assert len(c) == 1 and abs(c[0] - 0.5) < 0.001
 
+    # a chain on the kick: EQ then compressor, settings and mix, as one step; the roles came from the names
+    types = daw.daw_command("effect-types")
+    assert {t["type"] for t in types["types"]} >= {"eq", "compressor", "reverb", "delay"} and "Kick" in types["roles"]
+    r = daw.daw_command("batch", steps=[
+        {"command": "add-effect", "track": "Kick", "type": "eq", "settings": {"low_db": 3, "low_hz": 80}},
+        {"command": "add-effect", "track": "Kick", "type": "compressor", "settings": {"threshold_db": -20}, "mix": 0.5},
+        {"command": "set-track", "track": "Snare", "role": "Snare"},
+    ])
+    kick = r["session"]["tracks"][0]
+    assert kick["role"] == "Kick" and [e["type"] for e in kick["chain"]] == ["eq", "compressor"]
+    assert kick["chain"][0]["settings"]["low_db"] == 3 and kick["chain"][1]["mix"] == 0.5
+    r = daw.daw_command("render", path=str(tmp_path / "mix3.wav"), bits=32)
+    assert Path(r["path"]).exists()
+    r = daw.daw_command("undo")
+    assert r["session"]["tracks"][0]["chain"] == []
+
     # mistakes come back as reasons Claude can act on
     with pytest.raises(RuntimeError, match="no clip"):
         daw.daw_command("move-clip", clip="Bass", start=1)

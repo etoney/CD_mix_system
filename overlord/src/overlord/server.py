@@ -29,7 +29,12 @@ They reach everything directly: no Mackie surface, no menus, no waiting for a
 bounce. daw_session shows every track (number, name, level, pan, mute, solo)
 and every clip (id, file, start/end in seconds). daw_add_stems puts files or a
 folder in, one track each at 0:00. daw_edit makes changes (one undo step per
-call): move or nudge clips to line them up, set levels/pans/mutes/solos. daw_render
+call): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
+on a track (role), and build each track's chain of separate effects (EQ, compressor,
+gate, saturation, reverb, delay, chorus, flanger, phaser; daw_effect_types lists
+their settings). Every effect has a mix (0 dry .. 1 all effect), so no parallel
+tracks; the chain runs before the track's level and pan. There is no mixer:
+everything is on the tracks. daw_render
 exports the mix (faster than real time) and measures it, or compares it to a
 reference. daw_undo takes back your last change. The user watches the DAW while
 you work: say what you changed and why, and make small moves (1-2 dB) and
@@ -632,9 +637,9 @@ def build_server():
             raise RuntimeError("Castle Danger Link is off")
         return cd.daw_command(command, timeout=timeout, **{k: v for k, v in args.items() if v is not None})
 
-    @app.tool(description="Castle Danger DAW: the whole session. Tracks (number, id, name, volume_db, pan, mute, solo, heard) "
-                          "with their clips (id, name, file, start, end, length in seconds), the playhead, whether it's playing, "
-                          "the session file and length.")
+    @app.tool(description="Castle Danger DAW: the whole session. Tracks (number, id, name, role, volume_db, pan, mute, solo, heard) "
+                          "with their chain of effects (number, type, on, mix, settings) and their clips (id, name, file, start, end, "
+                          "length in seconds), the playhead, whether it's playing, the session file and length.")
     @_blocking
     def daw_session() -> dict:
         return _daw("session")
@@ -651,7 +656,12 @@ def build_server():
         "- move-clip {clip, start}  (seconds; clip = id or name, or give track for a track's only clip)\n"
         "- nudge-clip {clip, ms}  (or seconds; negative = earlier)\n"
         "- clip-to-track {clip, track}\n"
-        "- set-track {track, volume_db | change_db, pan (-1 left..1 right), mute, solo, name}\n"
+        "- set-track {track, volume_db | change_db, pan (-1 left..1 right), mute, solo, name, role}\n"
+        "- add-effect {track, type, position (1 = first; default last), settings {name: value}, mix, on}\n"
+        "- set-effect {track, effect, settings {name: value}, mix, on}\n"
+        "- move-effect {track, effect, position}, remove-effect {track, effect}\n"
+        "effect = its number in the track's chain (1 = first), its type if there's only one, or its id. "
+        "Types and their settings: daw_effect_types.\n"
         "- add-clip {track, path, start}  (one file onto an existing track)\n"
         "- add-stems {paths, start}\n"
         "- delete-clip {clip}, delete-track {track}\n"
@@ -661,6 +671,12 @@ def build_server():
         if not changes:
             raise ValueError("give at least one change")
         return _daw("batch", steps=changes)
+
+    @app.tool(description="Castle Danger DAW: every effect type with its settings (name, label, min, max, default, unit), "
+                          "and the track roles (what can be on a track: Lead Vocal, Rhythm Guitar, Kick...).")
+    @_blocking
+    def daw_effect_types() -> dict:
+        return _daw("effect-types")
 
     @app.tool(description="Castle Danger DAW: take back your last daw_edit (or the user's last change), or put it back with redo=true.")
     @_blocking

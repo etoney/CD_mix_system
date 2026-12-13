@@ -112,12 +112,16 @@ The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status
 
 | command | args | result |
 |---|---|---|
-| `session` | | the whole session: tracks {number, id, name, volume_db, pan, mute, solo, heard, clips [{id, name, file, start, end, length, offset}]}, file, saved, length, playhead, playing |
+| `session` | | the whole session: tracks {number, id, name, role, volume_db, pan, mute, solo, heard, chain [{number, id, type, on, mix, settings}], clips [{id, name, file, start, end, length, offset}]}, file, saved, length, playhead, playing |
 | `add-stems` | paths (files or folders) or path, start | each file on its own new track |
 | `add-clip` | track, path, start | one file onto a track |
 | `move-clip` / `nudge-clip` | clip (id or name; or track for its only clip), start / ms or seconds | the clip's new place |
 | `clip-to-track` | clip, track | |
-| `set-track` | track, volume_db or change_db, pan (-1..1), mute, solo, name | the track's settings |
+| `set-track` | track, volume_db or change_db, pan (-1..1), mute, solo, name, role | the track's settings |
+| `effect-types` | | every effect type with its settings (name, label, min, max, default, unit), and the track roles |
+| `add-effect` | track, type, position (1 = first), settings {}, mix, on | the effect |
+| `set-effect` | track, effect (number, type or id), settings {}, mix, on | the effect |
+| `move-effect` / `remove-effect` | track, effect, position / | |
 | `delete-clip` / `delete-track` | clip / track | |
 | `batch` | steps [{command, ...args}] | all of them as ONE undo step |
 | `undo` / `redo` | | the session after |
