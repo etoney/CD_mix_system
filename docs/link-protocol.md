@@ -119,12 +119,15 @@ The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status
 | `clip-to-track` | clip, track | |
 | `set-track` | track, volume_db or change_db, pan (-1..1), mute, solo, name, role | the track's settings |
 | `gain-stage` | tracks (default all), target_db (-18), peak_ceiling_db (-6), keep_balance (true) | per track: rms_db, peak_db, trim_db; each stem's input trim (first in its chain) set from its level, the faders taking it back; also allowed inside `batch` |
+| `set-master` | volume_db or change_db | the master level (dB) |
+| `headroom` | peak_db (-6) | renders the mix, measures its true peak (4x oversampled) and sets the master level so it lands at peak_db; true_peak_db, master_db, peak_now_db |
+| `align` | track, to, max_ms (10) | offset_ms, delayed, polarity_flipped, correlation_before/after; a Phase effect (delay, polarity) on the early / flipped track |
 | `projects` | | the Projects screen's list {name, path, missing, modified, tracks, last_export} and default_location |
 | `new-project` | name, location, copy_audio (true) | makes `<location>/<name>/` (`<name>.crucible`, Audio, References, Bounces) and opens it empty |
 | `open-project` | name (from `projects`) or path | the session |
 | `save-as-project` | name, location | the open session becomes a project: stems and references copied in, clips repointed |
 | `effect-types` | | every effect type with its settings (name, label, min, max, default, unit), and the track roles |
-| `add-effect` | track, type, position (1 = first), settings {}, mix, on, key | the effect |
+| `add-effect` | track (or "master"), type, position (1 = first), settings {}, mix, on, key | the effect |
 | `set-effect` | track, effect (number, type or id), settings {}, mix, on, key | the effect |
 | `move-effect` / `remove-effect` | track, effect, position / | |
 | `delete-clip` / `delete-track` | clip / track | |

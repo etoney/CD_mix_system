@@ -21,6 +21,7 @@ from .analysis import BAND_HINTS
 # already have are added; existing effects are adjusted, never duplicated.
 ROLE_BASE: dict[str, list[tuple[str, dict, float]]] = {
     "Lead Vocal": [("eq", {"highpass_hz": 90}, 1.0),
+                   ("rider", {"target_db": -18, "range_db": 6, "speed_ms": 300}, 1.0),
                    ("compressor", {"threshold_db": -20, "ratio": 3, "attack_ms": 5, "release_ms": 120}, 1.0),
                    ("de-esser", {"freq_hz": 5500, "amount_db": 6, "threshold_db": -10}, 1.0),
                    ("resonance", {"depth_db": 3, "low_hz": 800, "high_hz": 6000}, 1.0),
@@ -39,10 +40,13 @@ ROLE_BASE: dict[str, list[tuple[str, dict, float]]] = {
                         ("compressor", {"threshold_db": -20, "ratio": 3, "attack_ms": 10, "release_ms": 150}, 1.0),
                         ("resonance", {"depth_db": 3, "low_hz": 200, "high_hz": 6000}, 1.0)],
     "Bass": [("eq", {"highpass_hz": 35}, 1.0),
+             ("multiband", {"low_hz": 120, "high_hz": 2500, "low_threshold_db": -22, "low_ratio": 3}, 1.0),
              ("compressor", {"threshold_db": -20, "ratio": 4, "attack_ms": 20, "release_ms": 150}, 1.0)],
     "Kick": [("eq", {"highpass_hz": 30}, 1.0),
+             ("transient", {"attack_db": 3, "sustain_db": -2}, 1.0),
              ("compressor", {"threshold_db": -14, "ratio": 4, "attack_ms": 15, "release_ms": 100}, 1.0)],
     "Snare": [("eq", {"highpass_hz": 80}, 1.0),
+              ("transient", {"attack_db": 3, "sustain_db": 0}, 1.0),
               ("compressor", {"threshold_db": -16, "ratio": 4, "attack_ms": 10, "release_ms": 120}, 1.0),
               ("reverb", {"size": 0.3, "predelay_ms": 10, "lowcut_hz": 300}, 0.08)],
     "Toms": [("eq", {"highpass_hz": 60}, 1.0)],
@@ -102,7 +106,16 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
     heard = [t for t in session.get("tracks", []) if t.get("heard", True)]
     pending_eq: dict[str, dict] = {}       # track name -> eq settings to add with its new EQ
 
-    # 0. gain staging first: every stem reaches its chain at the same level, so the compressors (and the
+    # 0a. phase: close drum mics lined up with the overheads before anything else (they share a source)
+    overheads = [t for t in heard if t.get("role") == "Overheads"]
+    if overheads and not session.get("_aligned"):
+        for t in heard:
+            if t.get("role") in ("Kick", "Snare", "Toms", "Room"):
+                changes.append({"command": "align", "track": t["name"], "to": overheads[0]["name"],
+                                "reason": f"{t['name']} and {overheads[0]['name']} pick up the same drums; lined up in time and "
+                                          "polarity they add up instead of cancelling."})
+
+    # 0b. gain staging first: every stem reaches its chain at the same level, so the compressors (and the
     #    other level-driven effects) respond as they're set. The DAW measures each stem and sets its trim.
     unstaged = [t["name"] for t in heard if t.get("trim_db") is None]
     if unstaged:
@@ -110,6 +123,13 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
                         "reason": "Gain staging before any processing: each stem's input trim brings it to -18 dBFS "
                                   "(peaks under -6) so every compressor is hit evenly; the faders take it back so the balance holds."})
         summary.append(f"Gain staged {len(unstaged)} track{'s' if len(unstaged) != 1 else ''} to -18 dBFS before the chains.")
+
+    # 0c. the master keeps the low end in mono (kick and bass solid in the centre)
+    master = session.get("master") or {}
+    if heard and not any(e.get("type") == "width" for e in master.get("chain") or []):
+        changes.append({"command": "add-effect", "track": "master", "type": "width", "settings": {"width": 100, "mono_below_hz": 120},
+                        "reason": "Keeps everything below 120 Hz in mono on the master, so the kick and bass stay solid in the centre "
+                                  "(and nothing low cancels when the mix is played in mono)."})
 
     # 1. starting chains for what's on each track
     for t in heard:
@@ -248,6 +268,11 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
                        f"(the chains don't chase loudness; that's for the master)")
     if not changes:
         summary.append("the mix is already close to the reference in tone, dynamics and width")
+    else:
+        # last: the mix ends with its true peak at -6 dBFS, headroom for a mastering chain later
+        changes.append({"command": "headroom", "peak_db": -6,
+                        "reason": "The end of the mix: the master level set so the true peak lands at -6 dBFS, headroom for mastering."})
+        summary.append("the mix ends at -6 dBFS true peak (headroom for mastering)")
     return {"changes": changes, "summary": summary}
 
 

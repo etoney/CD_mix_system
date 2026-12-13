@@ -30,16 +30,17 @@ FLAT = [-12, -8, -9, -7, -10, -12, -16]
 def test_starting_chains_from_roles_and_nothing_else_when_close():
     s = {"tracks": [track("Lead Vox", "Lead Vocal"), track("Bass DI", "Bass", n=2)]}
     out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Lead Vox": rep(FLAT), "Bass DI": rep(FLAT)})
-    kinds = [(c["track"], c["type"]) for c in out["changes"]]
-    assert kinds == [("Lead Vox", "eq"), ("Lead Vox", "compressor"), ("Lead Vox", "de-esser"),
-                     ("Lead Vox", "resonance"), ("Lead Vox", "reverb"), ("Bass DI", "eq"), ("Bass DI", "compressor")]
+    kinds = [(c["track"], c["type"]) for c in out["changes"] if c["command"] == "add-effect" and c["track"] != "master"]
+    assert kinds == [("Lead Vox", "eq"), ("Lead Vox", "rider"), ("Lead Vox", "compressor"), ("Lead Vox", "de-esser"),
+                     ("Lead Vox", "resonance"), ("Lead Vox", "reverb"), ("Bass DI", "eq"), ("Bass DI", "multiband"), ("Bass DI", "compressor")]
+    assert out["changes"][-1]["command"] == "headroom" and out["changes"][-1]["peak_db"] == -6
     assert all(c["reason"] for c in out["changes"])
 
 
 def test_existing_effects_are_not_added_twice():
     s = {"tracks": [track("Bass", "Bass", chain=[{"type": "eq", "settings": {"low_db": 0}, "mix": 1}])]}
     out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Bass": rep(FLAT)})
-    assert [c["type"] for c in out["changes"]] == ["compressor"]
+    assert [c["type"] for c in out["changes"] if c["command"] == "add-effect" and c["track"] != "master"] == ["multiband", "compressor"]
 
 
 def test_too_much_bass_is_cut_on_the_track_that_carries_it():
@@ -67,7 +68,7 @@ def test_a_new_eq_takes_the_move_in_the_same_step():
 
 def test_moves_are_capped():
     mix = FLAT.copy(); mix[6] += 15
-    s = {"tracks": [track("OH", "Overheads", chain=[{"type": "eq", "settings": {}}])]}
+    s = {"tracks": [track("OH", "Overheads", chain=[{"type": "eq", "settings": {}}])], "master": {"chain": [{"type": "width"}]}}
     out = chainmatch.plan(s, rep(mix), rep(FLAT), {"OH": rep(FLAT)})
     assert out["changes"][0]["settings"]["high_db"] == -6.0
 
@@ -90,9 +91,26 @@ def test_double_guitars_are_panned_when_the_reference_is_wider():
 
 
 def test_loudness_is_only_reported():
-    s = {"tracks": [track("Gtr", "Rhythm Guitar", chain=[{"type": "eq"}, {"type": "resonance"}])]}
+    s = {"tracks": [track("Gtr", "Rhythm Guitar", chain=[{"type": "eq"}, {"type": "resonance"}])], "master": {"chain": [{"type": "width"}]}}
     out = chainmatch.plan(s, rep(FLAT, lufs=-20), rep(FLAT, lufs=-9), {"Gtr": rep(FLAT)})
     assert out["changes"] == [] and any("11.0 LU quieter" in x for x in out["summary"])
+
+
+def test_the_master_keeps_the_low_end_mono_once():
+    s = {"tracks": [track("Bass", "Bass", chain=[{"type": "eq"}, {"type": "multiband"}, {"type": "compressor"}])]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Bass": rep(FLAT)})
+    m = [c for c in out["changes"] if c.get("track") == "master"]
+    assert len(m) == 1 and m[0]["type"] == "width" and m[0]["settings"]["mono_below_hz"] == 120
+    s["master"] = {"chain": [{"type": "width"}]}
+    assert not [c for c in chainmatch.plan(s, rep(FLAT), rep(FLAT), {"Bass": rep(FLAT)})["changes"] if c.get("track") == "master"]
+
+
+def test_close_drums_are_lined_up_with_the_overheads_first():
+    s = {"tracks": [track("Kick In", "Kick"), track("Snare Top", "Snare", n=2), track("OH", "Overheads", n=3), track("Bass", "Bass", n=4)]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {n: rep(FLAT) for n in ("Kick In", "Snare Top", "OH", "Bass")})
+    aligns = [c for c in out["changes"] if c["command"] == "align"]
+    assert [(c["track"], c["to"]) for c in aligns] == [("Kick In", "OH"), ("Snare Top", "OH")]
+    assert out["changes"].index(aligns[-1]) < min(i for i, c in enumerate(out["changes"]) if c["command"] == "add-effect")
 
 
 def test_room_for_the_vocal_and_bass_ducking():

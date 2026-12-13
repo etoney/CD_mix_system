@@ -34,7 +34,14 @@ call; give every change a "reason", it shows in the DAW's CLAUDE'S CHANGES panel
 where the user keeps or rejects each one): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
 on a track (role), and build each track's chain of separate effects (EQ, compressor,
 gate, saturation, reverb, delay, chorus, flanger, phaser, dynamic EQ, ducker,
-de-esser, resonance suppressor; daw_effect_types lists their settings). A de-esser
+de-esser, resonance suppressor, transient shaper, multiband compressor, phase, stereo
+width, level rider, noise removal; daw_effect_types lists their settings). The EQ has
+high/low-pass, low/high shelves and four mid bands. The master has its own chain
+(track "master" in daw_edit: glue compression, width with mono_below_hz for the low end);
+set-master sets its level. Every mix ends at -6 dBFS true peak (headroom for a mastering
+chain later): headroom does it, and daw_fill_chains ends with it. "align" lines up two
+tracks recorded from the same source (a close drum and the overheads, a DI and its amp):
+it finds the offset and polarity and sets a Phase effect. A de-esser
 turns down "s" sounds only while they happen (listen = 1 plays only what it removes);
 a resonance suppressor finds narrow peaks that ring out (fizz, honk, room notes)
 and cuts them only while they stick out. Gain staging comes before any processing:
@@ -677,6 +684,13 @@ def build_server():
         "each hit.\n"
         "de-esser settings: freq_hz, amount_db (most cut), threshold_db (sensitivity), release_ms, listen. "
         "resonance settings: depth_db, sensitivity_db, sharpness (Q), speed_ms, low_hz, high_hz.\n"
+        "track \"master\" in add-effect / set-effect / remove-effect / move-effect works on the master's chain.\n"
+        "- set-master {volume_db | change_db}: the master level\n"
+        "- headroom {peak_db (-6)}: renders the mix and sets the master level so its true peak lands there; the last step of a mix\n"
+        "- align {track, to, max_ms (10)}: lines `track` up with `to` (same source, different mics): delay and polarity on a Phase effect\n"
+        "transient: attack_db, sustain_db, speed_ms. multiband: low_hz, high_hz, then low_/mid_/high_ threshold_db, ratio, gain_db, "
+        "attack_ms, release_ms. phase: invert (0/1), delay_ms. width: width (%), mono_below_hz (0 off). rider: target_db, range_db, "
+        "speed_ms, gate_db. denoise: hum (0 off, 1 = 50 Hz, 2 = 60 Hz), hiss_db, sensitivity_db. eq also has mid3_/mid4_ hz, db, q.\n"
         "- gain-stage {tracks (default all), target_db (-18), peak_ceiling_db (-6), keep_balance (true)}: each stem's input trim "
         "set from its measured level so every chain is hit evenly; the faders take the trims back. Do this before setting effects.\n"
         "- move-effect {track, effect, position}, remove-effect {track, effect}\n"
