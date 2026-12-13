@@ -83,3 +83,14 @@ def test_loudness_is_only_reported():
     s = {"tracks": [track("Gtr", "Rhythm Guitar", chain=[{"type": "eq"}])]}
     out = chainmatch.plan(s, rep(FLAT, lufs=-20), rep(FLAT, lufs=-9), {"Gtr": rep(FLAT)})
     assert out["changes"] == [] and any("11.0 LU quieter" in x for x in out["summary"])
+
+
+def test_room_for_the_vocal_and_bass_ducking():
+    s = {"tracks": [track("Vox", "Lead Vocal", chain=[{"type": "eq"}, {"type": "compressor"}, {"type": "reverb"}]),
+                    track("Gtr", "Rhythm Guitar", n=2, chain=[{"type": "eq"}]),
+                    track("Kick In", "Kick", n=3, chain=[{"type": "eq"}, {"type": "compressor"}]),
+                    track("Bass", "Bass", n=4, chain=[{"type": "eq"}, {"type": "compressor"}])]}
+    out = chainmatch.plan(s, rep(FLAT), rep(FLAT), {n: rep(FLAT) for n in ("Vox", "Gtr", "Kick In", "Bass")})
+    keyed = {(c["track"], c["type"]): c["key"] for c in out["changes"] if c.get("key")}
+    assert keyed == {("Gtr", "dynamic-eq"): "Vox", ("Bass", "ducker"): "Kick In"}
+    assert all(c["reason"] for c in out["changes"])

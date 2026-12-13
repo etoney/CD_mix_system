@@ -32,8 +32,10 @@ folder in, one track each at 0:00. daw_edit makes changes (one undo step per
 call; give every change a "reason", it shows in the DAW's CLAUDE'S CHANGES panel
 where the user keeps or rejects each one): move or nudge clips to line them up, set levels/pans/mutes/solos, set what's
 on a track (role), and build each track's chain of separate effects (EQ, compressor,
-gate, saturation, reverb, delay, chorus, flanger, phaser; daw_effect_types lists
-their settings). Every effect has a mix (0 dry .. 1 all effect), so no parallel
+gate, saturation, reverb, delay, chorus, flanger, phaser, dynamic EQ, ducker;
+daw_effect_types lists their settings). A dynamic EQ or ducker can listen to another
+track ("key"): guitars keyed to the lead vocal make room for it while it sings, the
+bass keyed to the kick ducks under each hit. Every effect has a mix (0 dry .. 1 all effect), so no parallel
 tracks; the chain runs before the track's level and pan. There is no mixer:
 everything is on the tracks. To mix toward a reference: daw_references (add the
 song), daw_fill_chains (plan; show it and ask; then apply), daw_render compare=true,
@@ -661,8 +663,11 @@ def build_server():
         "- nudge-clip {clip, ms}  (or seconds; negative = earlier)\n"
         "- clip-to-track {clip, track}\n"
         "- set-track {track, volume_db | change_db, pan (-1 left..1 right), mute, solo, name, role}\n"
-        "- add-effect {track, type, position (1 = first; default last), settings {name: value}, mix, on}\n"
-        "- set-effect {track, effect, settings {name: value}, mix, on}\n"
+        "- add-effect {track, type, position (1 = first; default last), settings {name: value}, mix, on, key}\n"
+        "- set-effect {track, effect, settings {name: value}, mix, on, key}\n"
+        "key (dynamic-eq and ducker only) = the track it listens to, or \"none\": a dynamic-eq on a guitar keyed to the "
+        "lead vocal cuts its bands only while the vocal sings; a ducker on the bass keyed to the kick dips the bass's low end on "
+        "each hit.\n"
         "- move-effect {track, effect, position}, remove-effect {track, effect}\n"
         "effect = its number in the track's chain (1 = first), its type if there's only one, or its id. "
         "Types and their settings: daw_effect_types.\n"

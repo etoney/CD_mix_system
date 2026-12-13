@@ -119,8 +119,8 @@ The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status
 | `clip-to-track` | clip, track | |
 | `set-track` | track, volume_db or change_db, pan (-1..1), mute, solo, name, role | the track's settings |
 | `effect-types` | | every effect type with its settings (name, label, min, max, default, unit), and the track roles |
-| `add-effect` | track, type, position (1 = first), settings {}, mix, on | the effect |
-| `set-effect` | track, effect (number, type or id), settings {}, mix, on | the effect |
+| `add-effect` | track, type, position (1 = first), settings {}, mix, on, key | the effect |
+| `set-effect` | track, effect (number, type or id), settings {}, mix, on, key | the effect |
 | `move-effect` / `remove-effect` | track, effect, position / | |
 | `delete-clip` / `delete-track` | clip / track | |
 | `batch` | steps [{command, ...args}] | all of them as ONE undo step |
@@ -132,6 +132,8 @@ The DAW (cd_daw, `app/DawLink.h`) is on the link as kind `daw`. It sends `status
 | `keep` / `reject` | change (id or "all") | the list after; reject takes back just that change (one undo step) |
 | `references` | action (list, add, remove, select), path | references, active |
 | `versions` | action (list, save, load, delete), name | versions, current |
+
+`key` (dynamic-eq and ducker): the track the effect listens to, or "none". Effects with a key show it in the session.
 
 Any change command (or a batch step) can carry `reason`: it's recorded with the change for the CLAUDE'S CHANGES
 panel. `render` also takes `track` (that track alone, through its chain) and returns `loudness` (K-weighted).

@@ -209,6 +209,23 @@ def plan(session: dict, mix: dict, ref: dict, tracks: dict[str, dict]) -> dict:
                                           f"{'left' if side < 0 else 'right'} open the mix up."})
             summary.append(f"width: {_r(sm - sr)} dB narrower than the reference")
 
+    # 5. room for the lead vocal, and the bass under the kick (keyed effects: they only act while the key track is busy)
+    lead = next((t for t in heard if t.get("role") == "Lead Vocal"), None)
+    kick = next((t for t in heard if t.get("role") == "Kick"), None)
+    for t in heard:
+        role = t.get("role") or ""
+        if lead is not None and role in ("Rhythm Guitar", "Lead Guitar", "Acoustic Guitar", "Keys", "Piano", "Synth") and not _has(t, "dynamic-eq"):
+            changes.append({"command": "add-effect", "track": t["name"], "type": "dynamic-eq", "key": lead["name"],
+                            "settings": {"band1_hz": 2500, "band1_db": 4, "band1_q": 1.2, "band2_hz": 1000, "band2_db": 2, "band2_q": 1.0,
+                                         "threshold_db": -45, "attack_ms": 5, "release_ms": 150},
+                            "reason": f"Makes room for {lead['name']}: {t['name']} dips up to 4 dB around 2.5 kHz (and 2 dB at 1 kHz) "
+                                      f"only while the vocal sings there, and gets it back in between."})
+        if kick is not None and role == "Bass" and not _has(t, "ducker"):
+            changes.append({"command": "add-effect", "track": t["name"], "type": "ducker", "key": kick["name"],
+                            "settings": {"depth_db": 5, "crossover_hz": 150, "threshold_db": -30, "attack_ms": 1, "release_ms": 90},
+                            "reason": f"Bass ducking: {t['name']}'s low end (below 150 Hz) dips up to 5 dB on each {kick['name']} hit, "
+                                      f"so the kick punches through and the low end stays clear."})
+
     lm = (mix.get("loudness") or {}).get("integrated_lufs")
     lr = (ref.get("loudness") or {}).get("integrated_lufs")
     if lm is not None and lr is not None and abs(lm - lr) >= 1:
